@@ -1,0 +1,27 @@
+pluginManagement {
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+def versionBuildTasks = ['build', 'assemble', 'remapJar']
+def isVersionedBuild = gradle.startParameter.taskNames.any { requestedTask ->
+    versionBuildTasks.contains(requestedTask.tokenize(':').last())
+}
+
+if (isVersionedBuild) {
+    def propertiesFile = new File(settingsDir, 'gradle.properties')
+    def propertiesText = propertiesFile.getText('UTF-8')
+    def matcher = propertiesText =~ /(?m)^mod_version=(\d+)\.(\d+)\.(\d+)\s*$/
+    if (!matcher.find()) {
+        throw new GradleException('mod_version must use MAJOR.MINOR.PATCH format in gradle.properties')
+    }
+
+    def nextVersion = "${matcher.group(1)}.${matcher.group(2)}.${matcher.group(3).toInteger() + 1}"
+    propertiesText = propertiesText.replaceFirst(/(?m)^mod_version=\d+\.\d+\.\d+\s*$/, "mod_version=${nextVersion}")
+    propertiesFile.write(propertiesText, 'UTF-8')
+}
+
+rootProject.name = 'chat-math-helper'

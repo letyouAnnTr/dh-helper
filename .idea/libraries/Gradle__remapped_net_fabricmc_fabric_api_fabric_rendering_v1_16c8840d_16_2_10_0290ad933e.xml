@@ -1,0 +1,12 @@
+<component name="libraryTable">
+  <library name="Gradle: remapped.net.fabricmc.fabric-api:fabric-rendering-v1-16c8840d:16.2.10+0290ad933e" type="java-imported" external-system-id="GRADLE">
+    <properties groupId="remapped.net.fabricmc.fabric-api" artifactId="fabric-rendering-v1-16c8840d" version="16.2.10+0290ad933e" baseVersion="16.2.10+0290ad933e" />
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-rendering-v1-16c8840d/16.2.10+0290ad933e/fabric-rendering-v1-16c8840d-16.2.10+0290ad933e.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-rendering-v1-16c8840d/16.2.10+0290ad933e/fabric-rendering-v1-16c8840d-16.2.10+0290ad933e-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>

@@ -1,0 +1,12 @@
+<component name="libraryTable">
+  <library name="Gradle: remapped.net.fabricmc.fabric-api:fabric-resource-conditions-api-v1-16c8840d:5.0.35+4fc5413f3e" type="java-imported" external-system-id="GRADLE">
+    <properties groupId="remapped.net.fabricmc.fabric-api" artifactId="fabric-resource-conditions-api-v1-16c8840d" version="5.0.35+4fc5413f3e" baseVersion="5.0.35+4fc5413f3e" />
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-resource-conditions-api-v1-16c8840d/5.0.35+4fc5413f3e/fabric-resource-conditions-api-v1-16c8840d-5.0.35+4fc5413f3e.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-resource-conditions-api-v1-16c8840d/5.0.35+4fc5413f3e/fabric-resource-conditions-api-v1-16c8840d-5.0.35+4fc5413f3e-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>

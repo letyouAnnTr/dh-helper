@@ -1,0 +1,12 @@
+<component name="libraryTable">
+  <library name="Gradle: remapped.net.fabricmc.fabric-api:fabric-command-api-v2-16c8840d:2.4.7+6b42a6003e" type="java-imported" external-system-id="GRADLE">
+    <properties groupId="remapped.net.fabricmc.fabric-api" artifactId="fabric-command-api-v2-16c8840d" version="2.4.7+6b42a6003e" baseVersion="2.4.7+6b42a6003e" />
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-command-api-v2-16c8840d/2.4.7+6b42a6003e/fabric-command-api-v2-16c8840d-2.4.7+6b42a6003e.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-command-api-v2-16c8840d/2.4.7+6b42a6003e/fabric-command-api-v2-16c8840d-2.4.7+6b42a6003e-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>

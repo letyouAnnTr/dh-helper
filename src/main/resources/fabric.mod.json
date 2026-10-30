@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "chat_math_helper",
+  "version": "${version}",
+  "name": "Chat Timer",
+  "description": "Shows a countdown timer for the next arithmetic question detected in chat.",
+  "environment": "client",
+  "entrypoints": { "client": ["tw.goodw.caculate.ChatMathHelperClient"] },
+  "mixins": ["chat_math_helper.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

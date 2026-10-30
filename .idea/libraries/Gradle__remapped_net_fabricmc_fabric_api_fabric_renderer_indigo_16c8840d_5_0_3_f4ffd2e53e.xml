@@ -1,0 +1,12 @@
+<component name="libraryTable">
+  <library name="Gradle: remapped.net.fabricmc.fabric-api:fabric-renderer-indigo-16c8840d:5.0.3+f4ffd2e53e" type="java-imported" external-system-id="GRADLE">
+    <properties groupId="remapped.net.fabricmc.fabric-api" artifactId="fabric-renderer-indigo-16c8840d" version="5.0.3+f4ffd2e53e" baseVersion="5.0.3+f4ffd2e53e" />
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-renderer-indigo-16c8840d/5.0.3+f4ffd2e53e/fabric-renderer-indigo-16c8840d-5.0.3+f4ffd2e53e.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-renderer-indigo-16c8840d/5.0.3+f4ffd2e53e/fabric-renderer-indigo-16c8840d-5.0.3+f4ffd2e53e-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>

@@ -1,0 +1,12 @@
+<component name="libraryTable">
+  <library name="Gradle: remapped.net.fabricmc.fabric-api:fabric-data-generation-api-v1-16c8840d:23.4.1+69974c4e3e" type="java-imported" external-system-id="GRADLE">
+    <properties groupId="remapped.net.fabricmc.fabric-api" artifactId="fabric-data-generation-api-v1-16c8840d" version="23.4.1+69974c4e3e" baseVersion="23.4.1+69974c4e3e" />
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-data-generation-api-v1-16c8840d/23.4.1+69974c4e3e/fabric-data-generation-api-v1-16c8840d-23.4.1+69974c4e3e.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-data-generation-api-v1-16c8840d/23.4.1+69974c4e3e/fabric-data-generation-api-v1-16c8840d-23.4.1+69974c4e3e-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>

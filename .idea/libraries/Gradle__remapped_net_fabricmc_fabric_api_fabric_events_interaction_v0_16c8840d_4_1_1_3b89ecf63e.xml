@@ -1,0 +1,12 @@
+<component name="libraryTable">
+  <library name="Gradle: remapped.net.fabricmc.fabric-api:fabric-events-interaction-v0-16c8840d:4.1.1+3b89ecf63e" type="java-imported" external-system-id="GRADLE">
+    <properties groupId="remapped.net.fabricmc.fabric-api" artifactId="fabric-events-interaction-v0-16c8840d" version="4.1.1+3b89ecf63e" baseVersion="4.1.1+3b89ecf63e" />
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-events-interaction-v0-16c8840d/4.1.1+3b89ecf63e/fabric-events-interaction-v0-16c8840d-4.1.1+3b89ecf63e.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-events-interaction-v0-16c8840d/4.1.1+3b89ecf63e/fabric-events-interaction-v0-16c8840d-4.1.1+3b89ecf63e-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>

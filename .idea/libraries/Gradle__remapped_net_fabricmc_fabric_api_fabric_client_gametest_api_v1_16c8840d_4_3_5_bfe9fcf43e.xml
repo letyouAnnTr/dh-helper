@@ -1,0 +1,12 @@
+<component name="libraryTable">
+  <library name="Gradle: remapped.net.fabricmc.fabric-api:fabric-client-gametest-api-v1-16c8840d:4.3.5+bfe9fcf43e" type="java-imported" external-system-id="GRADLE">
+    <properties groupId="remapped.net.fabricmc.fabric-api" artifactId="fabric-client-gametest-api-v1-16c8840d" version="4.3.5+bfe9fcf43e" baseVersion="4.3.5+bfe9fcf43e" />
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-client-gametest-api-v1-16c8840d/4.3.5+bfe9fcf43e/fabric-client-gametest-api-v1-16c8840d-4.3.5+bfe9fcf43e.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-client-gametest-api-v1-16c8840d/4.3.5+bfe9fcf43e/fabric-client-gametest-api-v1-16c8840d-4.3.5+bfe9fcf43e-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>

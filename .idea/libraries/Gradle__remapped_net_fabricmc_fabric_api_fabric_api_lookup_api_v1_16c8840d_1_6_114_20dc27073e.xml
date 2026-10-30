@@ -1,0 +1,12 @@
+<component name="libraryTable">
+  <library name="Gradle: remapped.net.fabricmc.fabric-api:fabric-api-lookup-api-v1-16c8840d:1.6.114+20dc27073e" type="java-imported" external-system-id="GRADLE">
+    <properties groupId="remapped.net.fabricmc.fabric-api" artifactId="fabric-api-lookup-api-v1-16c8840d" version="1.6.114+20dc27073e" baseVersion="1.6.114+20dc27073e" />
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-api-lookup-api-v1-16c8840d/1.6.114+20dc27073e/fabric-api-lookup-api-v1-16c8840d-1.6.114+20dc27073e.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-api-lookup-api-v1-16c8840d/1.6.114+20dc27073e/fabric-api-lookup-api-v1-16c8840d-1.6.114+20dc27073e-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>

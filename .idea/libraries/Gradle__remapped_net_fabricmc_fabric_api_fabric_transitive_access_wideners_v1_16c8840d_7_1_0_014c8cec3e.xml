@@ -1,0 +1,12 @@
+<component name="libraryTable">
+  <library name="Gradle: remapped.net.fabricmc.fabric-api:fabric-transitive-access-wideners-v1-16c8840d:7.1.0+014c8cec3e" type="java-imported" external-system-id="GRADLE">
+    <properties groupId="remapped.net.fabricmc.fabric-api" artifactId="fabric-transitive-access-wideners-v1-16c8840d" version="7.1.0+014c8cec3e" baseVersion="7.1.0+014c8cec3e" />
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-transitive-access-wideners-v1-16c8840d/7.1.0+014c8cec3e/fabric-transitive-access-wideners-v1-16c8840d-7.1.0+014c8cec3e.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-transitive-access-wideners-v1-16c8840d/7.1.0+014c8cec3e/fabric-transitive-access-wideners-v1-16c8840d-7.1.0+014c8cec3e-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>

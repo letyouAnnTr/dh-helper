@@ -1,0 +1,12 @@
+<component name="libraryTable">
+  <library name="Gradle: remapped.net.fabricmc.fabric-api:fabric-registry-sync-v0-16c8840d:6.2.6+1718722b3e" type="java-imported" external-system-id="GRADLE">
+    <properties groupId="remapped.net.fabricmc.fabric-api" artifactId="fabric-registry-sync-v0-16c8840d" version="6.2.6+1718722b3e" baseVersion="6.2.6+1718722b3e" />
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-registry-sync-v0-16c8840d/6.2.6+1718722b3e/fabric-registry-sync-v0-16c8840d-6.2.6+1718722b3e.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-registry-sync-v0-16c8840d/6.2.6+1718722b3e/fabric-registry-sync-v0-16c8840d-6.2.6+1718722b3e-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>

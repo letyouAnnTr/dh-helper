@@ -1,0 +1,12 @@
+<component name="libraryTable">
+  <library name="Gradle: remapped.net.fabricmc.fabric-api:fabric-lifecycle-events-v1-16c8840d:2.6.15+4ebb5c083e" type="java-imported" external-system-id="GRADLE">
+    <properties groupId="remapped.net.fabricmc.fabric-api" artifactId="fabric-lifecycle-events-v1-16c8840d" version="2.6.15+4ebb5c083e" baseVersion="2.6.15+4ebb5c083e" />
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-lifecycle-events-v1-16c8840d/2.6.15+4ebb5c083e/fabric-lifecycle-events-v1-16c8840d-2.6.15+4ebb5c083e.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$PROJECT_DIR$/.gradle/loom-cache/remapped_mods/remapped/net/fabricmc/fabric-api/fabric-lifecycle-events-v1-16c8840d/2.6.15+4ebb5c083e/fabric-lifecycle-events-v1-16c8840d-2.6.15+4ebb5c083e-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>
