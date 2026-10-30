@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "chat_math_helper",
-  "version": "1.0.20",
+  "version": "1.0.31",
   "name": "Chat Timer",
   "description": "Shows a countdown timer for the next arithmetic question detected in chat.",
   "environment": "client",

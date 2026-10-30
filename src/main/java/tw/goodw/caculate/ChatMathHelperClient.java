@@ -18,6 +18,7 @@ import net.minecraft.text.Text;
 import net.minecraft.text.MutableText;
 import net.minecraft.util.Formatting;
 import net.minecraft.scoreboard.ScoreboardDisplaySlot;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -43,6 +44,7 @@ public final class ChatMathHelperClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         if (marketTrackingEnabled) AuctionPriceTracker.initialize();
+        DailyStatsTracker.initialize();
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> capture(message));
         ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> capture(message));
         HudRenderCallback.EVENT.register(ChatMathHelperClient::render);
@@ -64,6 +66,10 @@ public final class ChatMathHelperClient implements ClientModInitializer {
                             context.getSource().sendFeedback(Text.literal("計時器預覽顯示 5 秒"));
                             return 1;
                         }))
+                        .then(ClientCommandManager.literal("daily").executes(context -> {
+                            DailyStatsTracker.showToday(MinecraftClient.getInstance());
+                            return 1;
+                        }))
                         .then(ClientCommandManager.literal("remind").executes(context -> {
                             MinecraftClient client = MinecraftClient.getInstance();
                             if (client.crosshairTarget instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
@@ -82,6 +88,21 @@ public final class ChatMathHelperClient implements ClientModInitializer {
                             }
                             return 1;
                         }))
+                        .then(ClientCommandManager.literal("market")
+                                .then(ClientCommandManager.literal("normal").then(
+                                        ClientCommandManager.argument("price", DoubleArgumentType.doubleArg()).executes(context -> {
+                                            double price = DoubleArgumentType.getDouble(context, "price");
+                                            if (price != -1 && price <= 0) {
+                                                context.getSource().sendError(Text.literal("\u8acb\u8f38\u5165\u6b63\u6578\u55ae\u50f9\uff0c\u6216\u4ee5 -1 \u53d6\u6d88\u8a2d\u5b9a"));
+                                            } else if (!AuctionPriceTracker.setNormalPriceForHoveredItem(price)) {
+                                                context.getSource().sendError(Text.literal("\u8acb\u5148\u5728\u62cd\u8ce3\u9801\u9762\u9ede\u9078\u5546\u54c1\u7269\u54c1\u6b04\uff0c\u518d\u8f38\u5165\u6307\u4ee4"));
+                                            } else if (price == -1) {
+                                                context.getSource().sendFeedback(Text.literal("\u5df2\u53d6\u6d88\u6b64\u5546\u54c1\u7684\u6b63\u5e38\u55ae\u50f9"));
+                                            } else {
+                                                context.getSource().sendFeedback(Text.literal("\u6b63\u5e38\u55ae\u50f9\u5df2\u8a2d\u70ba " + String.format(Locale.ROOT, "%.2f$", price)));
+                                            }
+                                            return 1;
+                                        }))))
         ));
     }
 
@@ -90,12 +111,17 @@ public final class ChatMathHelperClient implements ClientModInitializer {
     }
 
     public static void onBlockChanged(BlockPos pos, BlockState oldState, BlockState newState) {
+        DailyStatsTracker.recordBlockTransition(pos, oldState, newState);
         if (!newState.isOf(Blocks.BEDROCK)) return;
         OreTimer timer = createOreTimer(oldState);
         if (timer != null) ORE_TIMERS.put(pos.toImmutable(), new OreTimer(timer.name, timer.duration, System.currentTimeMillis()));
     }
 
     public static void onOreMined(BlockPos pos, BlockState state) {
+        MinecraftClient miningClient = MinecraftClient.getInstance();
+        if (miningClient.player != null) {
+            DailyStatsTracker.recordMinedBlock(state, miningClient.player.getMainHandStack());
+        }
         OreTimer timer = createOreTimer(state);
         if (timer == null) return;
         long now = System.currentTimeMillis();
