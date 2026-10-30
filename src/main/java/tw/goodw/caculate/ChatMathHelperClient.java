@@ -41,6 +41,7 @@ public final class ChatMathHelperClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        AuctionPriceTracker.initialize();
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> capture(message));
         ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> capture(message));
         HudRenderCallback.EVENT.register(ChatMathHelperClient::render);
