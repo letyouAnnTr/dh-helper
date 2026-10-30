@@ -35,13 +35,14 @@ public final class ChatMathHelperClient implements ClientModInitializer {
     private static long nextQuestionAt;
     private static long previewUntil;
     private static boolean timerDisplayEnabled = true;
+    private static boolean marketTrackingEnabled = true;
     private static final Map<BlockPos, OreTimer> ORE_TIMERS = new HashMap<>();
     private static final Map<BlockPos, OreTimer> REMINDERS = new HashMap<>();
     private record OreTimer(String name, long duration, long started) {}
 
     @Override
     public void onInitializeClient() {
-        AuctionPriceTracker.initialize();
+        if (marketTrackingEnabled) AuctionPriceTracker.initialize();
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> capture(message));
         ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> capture(message));
         HudRenderCallback.EVENT.register(ChatMathHelperClient::render);
@@ -82,6 +83,10 @@ public final class ChatMathHelperClient implements ClientModInitializer {
                             return 1;
                         }))
         ));
+    }
+
+    public static void disableMarketTracking() {
+        marketTrackingEnabled = false;
     }
 
     public static void onBlockChanged(BlockPos pos, BlockState oldState, BlockState newState) {

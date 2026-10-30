@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -43,9 +45,16 @@ public final class AuctionPriceTracker {
     private static final Path HISTORY_FILE = FabricLoader.getInstance().getConfigDir().resolve("chat-math-helper/ah-prices.json");
     private static final Map<String, ProductHistory> HISTORY = new HashMap<>();
     private static final Set<String> SEEN_LISTINGS = new HashSet<>();
+    private static final Map<String, List<LegacySample>> LEGACY_SAMPLES = new HashMap<>();
+    private static final ExecutorService HISTORY_WRITER = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "auction-price-history-writer");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private static boolean wasInAuctionHouse;
     private static long nextScanAt;
+    private static String currentMarketTooltipKey;
 
     private AuctionPriceTracker() {}
 
@@ -71,7 +80,7 @@ public final class AuctionPriceTracker {
         if (now < nextScanAt) return;
         nextScanAt = now + SCAN_INTERVAL_MS;
 
-        boolean changed = false;
+        Set<ProductHistory> changedProducts = new HashSet<>();
         for (Slot slot : client.player.currentScreenHandler.slots) {
             ItemStack stack = slot.getStack();
             if (stack.isEmpty()) continue;
@@ -85,66 +94,98 @@ public final class AuctionPriceTracker {
             int quantity = Math.max(1, stack.getCount());
             String key = itemKey(stack);
             String seller = parseSeller(tooltip);
-            String signature = listingSignature(key, totalPrice, quantity, seller);
+            int slotId = slot.id;
+            String signature = listingSignature(key, slotId, totalPrice, quantity, seller);
+            if (SEEN_LISTINGS.contains(signature)) continue;
+
+            List<LegacySample> legacyMatches = LEGACY_SAMPLES.get(legacySignature(key, totalPrice, quantity, seller));
+            if (legacyMatches != null && !legacyMatches.isEmpty()) {
+                LegacySample legacy = legacyMatches.remove(0);
+                legacy.sample.slotId = slotId;
+                SEEN_LISTINGS.add(signature);
+                changedProducts.add(legacy.history);
+                continue;
+            }
             if (!SEEN_LISTINGS.add(signature)) continue;
 
             ProductHistory history = HISTORY.computeIfAbsent(key, ignored -> new ProductHistory());
             history.displayName = stack.getName().getString();
-            history.samples.add(new PriceSample(totalPrice, quantity, totalPrice / quantity, now, seller));
+            history.samples.add(new PriceSample(totalPrice, quantity, totalPrice / quantity, now, seller, slotId));
             if (history.samples.size() > HISTORY_LIMIT) {
-                history.samples.subList(0, history.samples.size() - HISTORY_LIMIT).clear();
+                int excess = history.samples.size() - HISTORY_LIMIT;
+                for (int i = 0; i < excess; i++) {
+                    PriceSample removed = history.samples.get(i);
+                    if (removed.slotId != null) {
+                        SEEN_LISTINGS.remove(listingSignature(key, removed.slotId, removed.totalPrice, removed.quantity,
+                                removed.seller == null ? "" : removed.seller));
+                    }
+                }
+                history.samples.subList(0, excess).clear();
             }
-            changed = true;
+            changedProducts.add(history);
         }
 
-        if (changed) saveHistory();
+        if (!changedProducts.isEmpty()) {
+            changedProducts.forEach(AuctionPriceTracker::recalculateStats);
+            saveHistory();
+        }
     }
 
     private static void appendHistoryTooltip(ItemStack stack, Item.TooltipContext context, TooltipType type, List<Text> lines) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (!isAuctionHouse(client) || !containsLine(lines, BUY_LORE)) return;
+        if (!isAuctionHouse(client) || !containsLine(lines, BUY_LORE)) {
+            currentMarketTooltipKey = null;
+            return;
+        }
 
-        ProductHistory history = HISTORY.get(itemKey(stack));
-        if (history == null || history.samples.isEmpty()) return;
-
-        double average = filteredAverage(history.samples);
-        long included = countIncluded(history.samples);
-        Text averageLine = Text.literal("\u2726 \u5e02\u5834\u5747\u50f9 " + formatPrice(average)
-                + " (" + included + "/" + history.samples.size() + ")").formatted(Formatting.GREEN, Formatting.BOLD);
+        String key = itemKey(stack);
+        currentMarketTooltipKey = key;
+        ProductHistory history = HISTORY.get(key);
         int insertAt = lines.size();
+        Double totalPrice = parsePrice(lines);
         for (int i = 0; i < lines.size(); i++) {
             if (PRICE.matcher(lines.get(i).getString()).find()) {
                 insertAt = i + 1;
                 break;
             }
         }
-        lines.add(insertAt, averageLine);
+        if (totalPrice == null || totalPrice <= 0) return;
+
+        int quantity = Math.max(1, stack.getCount());
+        double unitPrice = totalPrice / quantity;
+        lines.add(insertAt++, Text.literal("\u672c\u7d44\u55ae\u50f9: " + formatPrice(unitPrice)
+                + "  (" + quantity + "\u4ef6)").formatted(Formatting.GOLD, Formatting.BOLD));
+
+        if (history == null || history.samples.isEmpty()) return;
+        lines.add(insertAt++, Text.literal("\u5e02\u5834\u5747\u50f9: " + formatPrice(history.cachedAverage)
+                + "  (" + history.cachedIncluded + "/" + history.samples.size() + ")").formatted(Formatting.GREEN, Formatting.BOLD));
+        if (history.cachedAverage > 0) {
+            double difference = (unitPrice - history.cachedAverage) / history.cachedAverage * 100;
+            String comparison = difference < 0
+                    ? "\u6bd4\u5e02\u5834\u5747\u50f9\u4f4e " + String.format(Locale.ROOT, "%.1f%%", -difference)
+                    : difference > 0
+                    ? "\u6bd4\u5e02\u5834\u5747\u50f9\u9ad8 " + String.format(Locale.ROOT, "%.1f%%", difference)
+                    : "\u8207\u5e02\u5834\u5747\u50f9\u76f8\u540c";
+            lines.add(insertAt, Text.literal(comparison).formatted(difference <= 0 ? Formatting.GREEN : Formatting.RED));
+        }
     }
 
-    public static void renderSidePanel(DrawContext context, ItemStack stack, int mouseX, int mouseY) {
+    public static void renderSidePanel(DrawContext context, ItemStack stack, int containerX, int containerY,
+                                       int containerWidth, int containerHeight) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (!isAuctionHouse(client) || stack.isEmpty()) return;
-        List<Text> tooltip = stack.getTooltip(Item.TooltipContext.DEFAULT, client.player, TooltipType.BASIC);
-        if (!containsLine(tooltip, BUY_LORE)) return;
+        if (!isAuctionHouse(client) || stack.isEmpty() || !itemKey(stack).equals(currentMarketTooltipKey)) return;
 
         ProductHistory history = HISTORY.get(itemKey(stack));
         if (history == null || history.samples.isEmpty()) return;
 
         int width = 220;
         int height = 116;
-        int tooltipWidth = tooltip.stream().mapToInt(line -> client.textRenderer.getWidth(line)).max().orElse(80) + 12;
-        tooltipWidth = Math.max(tooltipWidth, client.textRenderer.getWidth("\u2726 \u5e02\u5834\u5747\u50f9 " + formatPrice(filteredAverage(history.samples))) + 16);
-        int tooltipX = mouseX + 12;
-        if (tooltipX + tooltipWidth > client.getWindow().getScaledWidth()) tooltipX = mouseX - 12 - tooltipWidth;
-
         int screenWidth = client.getWindow().getScaledWidth();
         int screenHeight = client.getWindow().getScaledHeight();
-        int panelX;
-        if (tooltipX + tooltipWidth + width + 6 <= screenWidth) panelX = tooltipX + tooltipWidth + 6;
-        else if (tooltipX - width - 6 >= 0) panelX = tooltipX - width - 6;
-        else panelX = Math.max(4, Math.min(screenWidth - width - 4, mouseX < screenWidth / 2 ? tooltipX + tooltipWidth + 4 : tooltipX - width - 4));
-
-        int panelY = Math.max(4, Math.min(screenHeight - height - 4, mouseY - 14));
+        int panelX = Math.max(4, Math.min(screenWidth - width - 4, containerX + (containerWidth - width) / 2));
+        int panelY = containerY - height - 6;
+        if (panelY < 4) panelY = containerY + containerHeight + 6;
+        panelY = Math.max(4, Math.min(screenHeight - height - 4, panelY));
         context.fill(panelX, panelY, panelX + width, panelY + height, 0xF010141C);
         context.fill(panelX, panelY, panelX + width, panelY + 1, 0xFF42D9C8);
         context.fill(panelX, panelY, panelX + 2, panelY + height, 0xFF42D9C8);
@@ -241,35 +282,42 @@ public final class AuctionPriceTracker {
         return Registries.ITEM.getId(stack.getItem()) + "|" + stack.getName().getString();
     }
 
-    private static String listingSignature(String key, double totalPrice, int quantity, String seller) {
+    private static String listingSignature(String key, int slotId, double totalPrice, int quantity, String seller) {
+        return key + '|' + slotId + '|' + totalPrice + '|' + quantity + '|' + seller.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String legacySignature(String key, double totalPrice, int quantity, String seller) {
         return key + '|' + totalPrice + '|' + quantity + '|' + seller.trim().toLowerCase(Locale.ROOT);
     }
 
-    private static double filteredAverage(List<PriceSample> samples) {
+    private static void recalculateStats(ProductHistory history) {
+        List<PriceSample> samples = history.samples;
         List<Double> prices = samples.stream().map(sample -> sample.unitPrice).sorted().toList();
-        if (prices.size() < 5) return prices.stream().mapToDouble(Double::doubleValue).average().orElse(0);
+        if (prices.isEmpty()) {
+            history.cachedAverage = 0;
+            history.cachedIncluded = 0;
+            return;
+        }
+        if (prices.size() < 5) {
+            history.cachedAverage = prices.stream().mapToDouble(Double::doubleValue).average().orElse(0);
+            history.cachedIncluded = prices.size();
+            return;
+        }
 
         double median = median(prices);
         List<Double> deviations = prices.stream().map(price -> Math.abs(price - median)).sorted().toList();
         double mad = median(deviations);
         if (mad == 0) {
-            return prices.stream().filter(price -> price == median).mapToDouble(Double::doubleValue).average().orElse(median);
+            List<Double> included = prices.stream().filter(price -> price == median).toList();
+            history.cachedAverage = included.stream().mapToDouble(Double::doubleValue).average().orElse(median);
+            history.cachedIncluded = included.size();
+            return;
         }
 
         double cutoff = 3.0 * 1.4826 * mad;
-        return prices.stream().filter(price -> Math.abs(price - median) <= cutoff)
-                .mapToDouble(Double::doubleValue).average().orElse(median);
-    }
-
-    private static long countIncluded(List<PriceSample> samples) {
-        List<Double> prices = samples.stream().map(sample -> sample.unitPrice).toList();
-        if (prices.size() < 5) return prices.size();
-        List<Double> sorted = prices.stream().sorted().toList();
-        double median = median(sorted);
-        double mad = median(prices.stream().map(price -> Math.abs(price - median)).sorted().toList());
-        if (mad == 0) return prices.stream().filter(price -> price == median).count();
-        double cutoff = 3.0 * 1.4826 * mad;
-        return prices.stream().filter(price -> Math.abs(price - median) <= cutoff).count();
+        List<Double> included = prices.stream().filter(price -> Math.abs(price - median) <= cutoff).toList();
+        history.cachedAverage = included.stream().mapToDouble(Double::doubleValue).average().orElse(median);
+        history.cachedIncluded = included.size();
     }
 
     private static double median(List<Double> sortedValues) {
@@ -292,18 +340,20 @@ public final class AuctionPriceTracker {
                 for (Map.Entry<String, ProductHistory> entry : loaded.entrySet()) {
                     ProductHistory product = entry.getValue();
                     if (product == null || product.samples == null) continue;
-
-                    List<PriceSample> uniqueSamples = new ArrayList<>();
-                    Set<String> productListings = new HashSet<>();
                     for (PriceSample sample : product.samples) {
-                        String signature = listingSignature(entry.getKey(), sample.totalPrice, sample.quantity, sample.seller == null ? "" : sample.seller);
-                        if (productListings.add(signature)) uniqueSamples.add(sample);
-                        SEEN_LISTINGS.add(signature);
+                        if (sample.slotId != null) {
+                            SEEN_LISTINGS.add(listingSignature(entry.getKey(), sample.slotId, sample.totalPrice, sample.quantity,
+                                    sample.seller == null ? "" : sample.seller));
+                        } else {
+                            String signature = legacySignature(entry.getKey(), sample.totalPrice, sample.quantity,
+                                    sample.seller == null ? "" : sample.seller);
+                            LEGACY_SAMPLES.computeIfAbsent(signature, ignored -> new ArrayList<>())
+                                    .add(new LegacySample(product, sample));
+                        }
                     }
-                    product.samples = uniqueSamples;
+                    recalculateStats(product);
                     HISTORY.put(entry.getKey(), product);
                 }
-                saveHistory();
             }
         } catch (IOException | RuntimeException exception) {
             System.err.println("Could not load auction price history: " + exception.getMessage());
@@ -311,9 +361,23 @@ public final class AuctionPriceTracker {
     }
 
     private static void saveHistory() {
+        Map<String, ProductHistory> snapshot = new HashMap<>(HISTORY.size());
+        for (Map.Entry<String, ProductHistory> entry : HISTORY.entrySet()) {
+            ProductHistory source = entry.getValue();
+            ProductHistory copy = new ProductHistory();
+            copy.displayName = source.displayName;
+            copy.samples = new ArrayList<>(source.samples);
+            copy.cachedAverage = source.cachedAverage;
+            copy.cachedIncluded = source.cachedIncluded;
+            snapshot.put(entry.getKey(), copy);
+        }
+        HISTORY_WRITER.execute(() -> writeHistory(GSON.toJson(snapshot, HISTORY_TYPE)));
+    }
+
+    private static void writeHistory(String snapshot) {
         try {
             Files.createDirectories(HISTORY_FILE.getParent());
-            Files.writeString(HISTORY_FILE, GSON.toJson(HISTORY, HISTORY_TYPE));
+            Files.writeString(HISTORY_FILE, snapshot);
         } catch (IOException exception) {
             System.err.println("Could not save auction price history: " + exception.getMessage());
         }
@@ -322,6 +386,8 @@ public final class AuctionPriceTracker {
     private static final class ProductHistory {
         String displayName;
         List<PriceSample> samples = new ArrayList<>();
+        double cachedAverage;
+        long cachedIncluded;
     }
 
     private static final class PriceSample {
@@ -330,13 +396,17 @@ public final class AuctionPriceTracker {
         double unitPrice;
         long capturedAt;
         String seller;
+        Integer slotId;
 
-        PriceSample(double totalPrice, int quantity, double unitPrice, long capturedAt, String seller) {
+        PriceSample(double totalPrice, int quantity, double unitPrice, long capturedAt, String seller, int slotId) {
             this.totalPrice = totalPrice;
             this.quantity = quantity;
             this.unitPrice = unitPrice;
             this.capturedAt = capturedAt;
             this.seller = seller;
+            this.slotId = slotId;
         }
     }
+
+    private record LegacySample(ProductHistory history, PriceSample sample) {}
 }
