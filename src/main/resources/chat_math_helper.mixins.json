@@ -1,7 +1,0 @@
-{
-  "required": true,
-  "package": "tw.goodw.caculate.mixin",
-  "compatibilityLevel": "JAVA_21",
-  "client": ["ChatScreenMixin", "ClientWorldMixin", "ClientPlayerInteractionManagerMixin", "HandledScreenTooltipMixin"],
-  "injectors": { "defaultRequire": 1 }
-}

@@ -2,9 +2,9 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/chat-math-helper.iml" filepath="$PROJECT_DIR$/.idea/modules/chat-math-helper.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/chat-math-helper.main.iml" filepath="$PROJECT_DIR$/.idea/modules/chat-math-helper.main.iml" />
-      <module fileurl="file://$PROJECT_DIR$/.idea/modules/chat-math-helper.test.iml" filepath="$PROJECT_DIR$/.idea/modules/chat-math-helper.test.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/DirtHelper.iml" filepath="$PROJECT_DIR$/.idea/modules/DirtHelper.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/DirtHelper.main.iml" filepath="$PROJECT_DIR$/.idea/modules/DirtHelper.main.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/DirtHelper.test.iml" filepath="$PROJECT_DIR$/.idea/modules/DirtHelper.test.iml" />
     </modules>
   </component>
 </project>

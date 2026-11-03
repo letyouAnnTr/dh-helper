@@ -11,7 +11,8 @@ def isVersionedBuild = gradle.startParameter.taskNames.any { requestedTask ->
     versionBuildTasks.contains(requestedTask.tokenize(':').last())
 }
 
-if (isVersionedBuild) {
+def keepConfiguredVersion = gradle.startParameter.projectProperties.containsKey('fixedVersion')
+if (isVersionedBuild && !keepConfiguredVersion) {
     def propertiesFile = new File(settingsDir, 'gradle.properties')
     def propertiesText = propertiesFile.getText('UTF-8')
     def matcher = propertiesText =~ /(?m)^mod_version=(\d+)\.(\d+)\.(\d+)\s*$/
@@ -24,4 +25,4 @@ if (isVersionedBuild) {
     propertiesFile.write(propertiesText, 'UTF-8')
 }
 
-rootProject.name = 'chat-math-helper'
+rootProject.name = 'DirtHelper'

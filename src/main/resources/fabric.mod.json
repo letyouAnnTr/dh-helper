@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "id": "chat_math_helper",
+  "id": "dirt_helper",
   "version": "${version}",
-  "name": "Chat Timer",
-  "description": "Shows a countdown timer for the next arithmetic question detected in chat.",
+  "name": "DirtHelper",
+  "description": "Client-side tools for mining timers, auction prices, daily activity, and server chat events.",
   "environment": "client",
-  "entrypoints": { "client": ["tw.goodw.caculate.ChatMathHelperClient"] },
-  "mixins": ["chat_math_helper.mixins.json"],
+  "entrypoints": { "client": ["tw.goodw.dirthelper.DirtHelperClient"] },
+  "mixins": ["dirt_helper.mixins.json"],
   "depends": {
     "fabricloader": ">=0.19.5",
     "minecraft": "~1.21.11",
