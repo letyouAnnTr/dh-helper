@@ -188,7 +188,7 @@ public final class AuctionPriceTracker {
             saveSeenListings();
         }
     }
-
+//ee
     private static void flushAndStopWriter() {
         if (historyDirty) {
             historyDirty = false;
