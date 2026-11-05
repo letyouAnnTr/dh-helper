@@ -25,7 +25,6 @@ import net.minecraft.text.Text;
 import net.minecraft.text.MutableText;
 import net.minecraft.util.Formatting;
 import net.minecraft.scoreboard.ScoreboardDisplaySlot;
-import com.mojang.brigadier.arguments.DoubleArgumentType;
 
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -43,28 +42,22 @@ public final class DirtHelperClient implements ClientModInitializer {
     private static long nextQuestionAt;
     private static long previewUntil;
     private static boolean timerDisplayEnabled = true;
-    private static boolean marketTrackingEnabled = true;
     private static final Map<BlockPos, OreTimer> ORE_TIMERS = new LinkedHashMap<>(256, 0.75f, true);
     private static final Map<BlockPos, OreTimer> REMINDERS = new HashMap<>();
     private record OreTimer(String name, long duration, long started) {}
 
     @Override
     public void onInitializeClient() {
-        if (marketTrackingEnabled) AuctionPriceTracker.initialize();
         DailyStatsTracker.initialize();
-        AutoToolSwapper.initialize();
-        AutoBaitReplacer.initialize();
         AutoSellManager.initialize();
-        DungeonTrailRenderer.initialize();
-        DungeonMapHud.initialize();
-        FishTideTracker.initialize();
         SellBlacklistManager.initialize();
+
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> capture(message));
         ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> capture(message));
         ClientTickEvents.END_CLIENT_TICK.register(DirtHelperClient::tickReminders);
         HudRenderCallback.EVENT.register(DirtHelperClient::render);
 
-        // ⛏️ 1.21.11 相容：手持鎬子按右鍵切換礦物重生提醒
+        // ⛏️ 手持鎬子按右鍵切換礦物重生提醒
         UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
             if (!world.isClient() || hand != Hand.MAIN_HAND) return ActionResult.PASS;
 
@@ -111,26 +104,7 @@ public final class DirtHelperClient implements ClientModInitializer {
                             DailyStatsTracker.showToday(MinecraftClient.getInstance());
                             return 1;
                         }))
-                        .then(ClientCommandManager.literal("market")
-                                .then(ClientCommandManager.literal("normal").then(
-                                        ClientCommandManager.argument("price", DoubleArgumentType.doubleArg()).executes(context -> {
-                                            double price = DoubleArgumentType.getDouble(context, "price");
-                                            if (price != -1 && price <= 0) {
-                                                context.getSource().sendError(Text.literal("請輸入正數單價，或以 -1 取消設定"));
-                                            } else if (!AuctionPriceTracker.setNormalPriceForHoveredItem(price)) {
-                                                context.getSource().sendError(Text.literal("請先在拍賣頁面點選商品物品欄，再輸入指令"));
-                                            } else if (price == -1) {
-                                                context.getSource().sendFeedback(Text.literal("已取消此商品的正常單價"));
-                                            } else {
-                                                context.getSource().sendFeedback(Text.literal("正常單價已設為 " + String.format(Locale.ROOT, "%.2f$", price)));
-                                            }
-                                            return 1;
-                                        }))))
         ));
-    }
-
-    public static void disableMarketTracking() {
-        marketTrackingEnabled = false;
     }
 
     public static final KeyBinding.Category DIRT_HELPER_CATEGORY =

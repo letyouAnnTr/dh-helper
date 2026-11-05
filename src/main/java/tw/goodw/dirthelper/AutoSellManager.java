@@ -8,11 +8,9 @@ import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.regex.Pattern;
@@ -31,11 +29,11 @@ public final class AutoSellManager {
     private static long unequippedStartTime = 0;
 
     private AutoSellManager() {}
+
     public static void initialize() {
         if (initialized) return;
         initialized = true;
 
-        // 建立單一共用分類，避免重複註冊觸發 Crash
         // 1. 自動出售切換快捷鍵 (Z 鍵)
         toggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.dirthelper.auto_sell",
@@ -72,7 +70,7 @@ public final class AutoSellManager {
                     player.sendMessage(Text.literal("✦ 自動出售 (/sell)：").formatted(Formatting.AQUA, Formatting.BOLD)
                             .append(Text.literal("已開啟").formatted(Formatting.GREEN, Formatting.BOLD)), true);
                 } else {
-                    player.sendMessage(Text.literal("✦ 無法開啟自動出售：請先手持鋤頭、釣魚竿或鏟子！").formatted(Formatting.RED, Formatting.BOLD), true);
+                    player.sendMessage(Text.literal("✦ 無法開啟自動出售：請先手持鋤頭！").formatted(Formatting.RED, Formatting.BOLD), true);
                 }
             } else {
                 enabled = false;
@@ -87,7 +85,7 @@ public final class AutoSellManager {
             client.setScreen(new SellBlacklistScreen());
         }
 
-        // 工具緩衝離手關閉檢測
+        // 離手切換工具緩衝檢測 (切離鋤頭 3 秒後自動關閉)
         if (enabled && AUTO_DISABLE_ON_UNEQUIP) {
             if (isHoldingTool(player)) {
                 unequippedStartTime = 0;
@@ -97,16 +95,8 @@ public final class AutoSellManager {
                 } else if (now - unequippedStartTime >= GRACE_PERIOD_MS) {
                     enabled = false;
                     unequippedStartTime = 0;
-                    player.sendMessage(Text.literal("✦ 切離工具超過 " + (GRACE_PERIOD_MS / 1000) + " 秒，自動出售已自動關閉").formatted(Formatting.YELLOW), true);
+                    player.sendMessage(Text.literal("✦ 切離鋤頭超過 " + (GRACE_PERIOD_MS / 1000) + " 秒，自動出售已自動關閉").formatted(Formatting.YELLOW), true);
                 }
-            }
-        }
-
-        // ─── 【新增功能】：釣魚時主動偵測背包全滿 ───
-        if (enabled && isFishing(player) && isInventoryFull(player)) {
-            if (now - lastSellTime >= COOLDOWN_MS) {
-                lastSellTime = now;
-                SellBlacklistManager.executeProtectedSell(client);
             }
         }
     }
@@ -127,26 +117,12 @@ public final class AutoSellManager {
         }
     }
 
+    /**
+     * 僅判定主手是否手持鋤頭
+     */
     private static boolean isHoldingTool(ClientPlayerEntity player) {
         ItemStack mainHand = player.getMainHandStack();
         if (mainHand.isEmpty()) return false;
-        return mainHand.isIn(ItemTags.HOES)
-                || mainHand.isIn(ItemTags.SHOVELS)
-                || mainHand.isOf(Items.FISHING_ROD);
-    }
-
-    // ─── 【新增輔助方法 1】：判斷玩家是否正在釣魚（浮標實體存在） ───
-    private static boolean isFishing(ClientPlayerEntity player) {
-        return player.fishHook != null;
-    }
-
-    // ─── 【新增輔助方法 2】：檢查主背包 (Slot 0 ~ 35) 是否完全填滿 ───
-    private static boolean isInventoryFull(ClientPlayerEntity player) {
-        for (int i = 0; i < 36; i++) {
-            if (player.getInventory().getStack(i).isEmpty()) {
-                return false; // 只要有一個欄位是空的，就代表尚未全滿
-            }
-        }
-        return true;
+        return mainHand.isIn(ItemTags.HOES);
     }
 }
