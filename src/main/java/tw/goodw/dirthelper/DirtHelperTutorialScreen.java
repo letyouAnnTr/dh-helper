@@ -6,6 +6,7 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
@@ -34,7 +35,6 @@ public class DirtHelperTutorialScreen extends Screen {
     }
 
     private void buildTutorialContent() {
-        // 第一頁：歡迎與核心理念
         pages.add(new TutorialPage(
                 "🌟 歡迎使用 DirtHelper 助手",
                 Items.NETHER_STAR,
@@ -44,7 +44,6 @@ public class DirtHelperTutorialScreen extends Screen {
                 )
         ));
 
-        // 第二頁：背景自動同步機制
         pages.add(new TutorialPage(
                 "🔄 背景自動同步機制",
                 Items.CLOCK,
@@ -54,7 +53,6 @@ public class DirtHelperTutorialScreen extends Screen {
                 )
         ));
 
-        // 第三頁：戰報介面特色
         pages.add(new TutorialPage(
                 "📊 戰報面板與卡片閱讀",
                 Items.CHEST,
@@ -64,7 +62,6 @@ public class DirtHelperTutorialScreen extends Screen {
                 )
         ));
 
-        // 第四頁：實用輔助功能
         pages.add(new TutorialPage(
                 "🛠️ 更多實用自動化工具",
                 Items.CRAFTING_TABLE,
@@ -81,7 +78,6 @@ public class DirtHelperTutorialScreen extends Screen {
         this.panelX = (this.width - this.panelWidth) / 2;
         this.panelY = (this.height - this.panelHeight) / 2;
 
-        // ◄ 上一步
         this.prevBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("◄ 上一步"), btn -> {
             if (currentPage > 0) {
                 currentPage--;
@@ -89,7 +85,6 @@ public class DirtHelperTutorialScreen extends Screen {
             }
         }).dimensions(panelX + 16, panelY + panelHeight - 28, 75, 20).build());
 
-        // 下一步 ► / 完成
         this.nextBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("下一步 ►"), btn -> {
             if (currentPage < pages.size() - 1) {
                 currentPage++;
@@ -99,7 +94,6 @@ public class DirtHelperTutorialScreen extends Screen {
             }
         }).dimensions(panelX + panelWidth - 91, panelY + panelHeight - 28, 75, 20).build());
 
-        // 跳過教學
         this.addDrawableChild(ButtonWidget.builder(Text.literal("跳過教學"), btn -> finishTutorial())
                 .dimensions(panelX + (panelWidth - 70) / 2, panelY + panelHeight - 28, 70, 20)
                 .build());
@@ -127,7 +121,6 @@ public class DirtHelperTutorialScreen extends Screen {
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
         super.renderBackground(context, mouseX, mouseY, delta);
 
-        // 主面板黑金背景
         context.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xF010141C);
         drawBorder(context, panelX, panelY, panelWidth, panelHeight, 0xFFFFAA00);
     }
@@ -149,7 +142,7 @@ public class DirtHelperTutorialScreen extends Screen {
         context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(pageStr).formatted(Formatting.GRAY),
                 panelX + panelWidth / 2, panelY + panelHeight - 40, 0x888888);
 
-        // 3. 渲染圖文卡片 (每頁 2 張大卡片)
+        // 3. 渲染圖文卡片
         int startY = panelY + 40;
         List<FeatureCard> cards = page.cards();
 
@@ -157,24 +150,21 @@ public class DirtHelperTutorialScreen extends Screen {
             FeatureCard card = cards.get(i);
             int cardY = startY + i * 65;
 
-            // 卡片外框與背景
             context.fill(panelX + 16, cardY, panelX + panelWidth - 16, cardY + 58, 0x601E293B);
             drawBorder(context, panelX + 16, cardY, panelWidth - 32, 58, 0x30FFFFFF);
 
-            // 卡片左側 3D 物品圖示
             context.drawItem(new ItemStack(card.icon()), panelX + 24, cardY + 12);
 
-            // 卡片名稱
             context.drawTextWithShadow(this.textRenderer, Text.literal(card.name()).formatted(Formatting.YELLOW, Formatting.BOLD),
                     panelX + 48, cardY + 10, 0xFFFFFFFF);
 
-            // 卡片多行說明文字
+            // 🎯 正確修復之處：使用 List<OrderedText> 型態
             int maxTextWidth = panelWidth - 75;
-            List<Text> wrappedLines = this.textRenderer.wrapLines(Text.literal(card.description()).formatted(Formatting.GRAY), maxTextWidth);
+            List<OrderedText> wrappedLines = this.textRenderer.wrapLines(Text.literal(card.description()).formatted(Formatting.GRAY), maxTextWidth);
 
             int lineY = cardY + 24;
-            for (Text line : wrappedLines) {
-                context.drawTextWithShadow(this.textRenderer, line, panelX + 48, lineY, 0xCCCCCC);
+            for (OrderedText line : wrappedLines) {
+                context.drawTextWithShadow(this.textRenderer, line, panelX + 48, lineY, 0xFFCCCCCC);
                 lineY += 10;
             }
         }
