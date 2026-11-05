@@ -24,22 +24,6 @@ public abstract class ClientPlayerInteractionManagerMixin {
     @Unique private BlockPos dirtHelper$minedPos;
 
 
-    // ─── 每日統計與動作紀錄 ───
-    @Inject(method = "interactBlock", at = @At("HEAD"))
-    private void dirtHelper$recordLocalBrush(ClientPlayerEntity player, Hand hand, BlockHitResult hit,
-                                             CallbackInfoReturnable<ActionResult> cir) {
-        DailyStatsTracker.onLocalBrush(hit.getBlockPos(), player.getStackInHand(hand));
-    }
-
-    @Inject(method = "interactItem", at = @At("HEAD"))
-    private void dirtHelper$recordCaughtFish(PlayerEntity player, Hand hand,
-                                             CallbackInfoReturnable<ActionResult> cir) {
-        if (player instanceof ClientPlayerEntity clientPlayer
-                && player.getStackInHand(hand).isOf(net.minecraft.item.Items.FISHING_ROD)) {
-            DailyStatsTracker.onFishingRodUse(clientPlayer);
-        }
-    }
-
     @Inject(method = "breakBlock", at = @At("HEAD"))
     private void dirtHelper$captureMinedBlock(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
         MinecraftClient client = MinecraftClient.getInstance();

@@ -126,6 +126,12 @@ public final class DirtHelperClient implements ClientModInitializer {
                                             }
                                             return 1;
                                         }))))
+                        .then(ClientCommandManager.literal("tutorial")
+                                .executes(context -> {
+                                    MinecraftClient client = context.getSource().getClient();
+                                    client.send(() -> client.setScreen(new DirtHelperTutorialScreen()));
+                                    return 1;
+                                }))
         ));
     }
 

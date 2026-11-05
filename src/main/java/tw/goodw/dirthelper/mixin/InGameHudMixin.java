@@ -10,8 +10,4 @@ import tw.goodw.dirthelper.DailyStatsTracker;
 
 @Mixin(InGameHud.class)
 public abstract class InGameHudMixin {
-    @Inject(method = "setOverlayMessage", at = @At("HEAD"))
-    private void dirtHelper$trackOverlay(Text message, boolean tinted, CallbackInfo ci) {
-        DailyStatsTracker.onOverlayMessage(message);
-    }
 }
