@@ -9,6 +9,7 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,9 +23,11 @@ public abstract class ClientPlayerInteractionManagerMixin {
     @Unique private BlockState dirtHelper$minedState;
     @Unique private BlockPos dirtHelper$minedPos;
 
+
+    // ─── 每日統計與動作紀錄 ───
     @Inject(method = "interactBlock", at = @At("HEAD"))
     private void dirtHelper$recordLocalBrush(ClientPlayerEntity player, Hand hand, BlockHitResult hit,
-                                           CallbackInfoReturnable<ActionResult> cir) {
+                                             CallbackInfoReturnable<ActionResult> cir) {
         DailyStatsTracker.onLocalBrush(hit.getBlockPos(), player.getStackInHand(hand));
     }
 

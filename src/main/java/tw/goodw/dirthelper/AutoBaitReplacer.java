@@ -15,7 +15,7 @@ import java.util.List;
 
 public final class AutoBaitReplacer {
     private static boolean initialized = false;
-    private static boolean offhandHadBait = false; // 紀錄玩家是否曾自行在副手放過魚餌
+    private static boolean offhandHadBait = false; // 紀錄副手是否處於「啟用自動補充」狀態
     private static long lastSwapTime = 0;
     private static final long SWAP_COOLDOWN_MS = 1_000;
 
@@ -33,19 +33,42 @@ public final class AutoBaitReplacer {
         if (player == null || client.interactionManager == null) return;
 
         ItemStack offHand = player.getOffHandStack();
+        ItemStack mainHand = player.getMainHandStack();
         boolean currentIsBait = isBait(offHand, player);
 
-        // 1. 若玩家自己手動把魚餌放入副手，啟用自動補魚餌機制
+        // 1. 若玩家打開任何選單介面 (如背包 GUI)，且副手不是魚餌 -> 判定手動拿掉，關閉自動補充
+        if (client.currentScreen != null) {
+            if (!currentIsBait) {
+                offhandHadBait = false;
+            } else {
+                offhandHadBait = true;
+            }
+            return; // 打開介面時不執行自動補充
+        }
+
+        // 2. 若副手裝備了非魚餌物品 (例如盾牌、火把、食物等) -> 取消自動補充
+        if (!offHand.isEmpty() && !currentIsBait) {
+            offhandHadBait = false;
+            return;
+        }
+
+        // 3. 若玩家按 F 鍵將魚餌切換到了主手 -> 取消自動補充
+        if (isBait(mainHand, player)) {
+            offhandHadBait = false;
+            return;
+        }
+
+        // 4. 若副手目前放著魚餌 -> 保持啟用狀態
         if (currentIsBait) {
             offhandHadBait = true;
             return;
         }
 
-        // 2. 若玩家從未在副手放過魚餌，不自動補充
+        // 5. 到這裡代表副手為空 (!currentIsBait && offHand.isEmpty())
+        // 若 offhandHadBait 為 false (代表手動拿掉或未曾放過)，直接跳過
         if (!offhandHadBait) return;
 
-        // 3. 當副手魚餌用完 (變空手)，且手持釣魚竿時進行補充
-        ItemStack mainHand = player.getMainHandStack();
+        // 6. 主手必須持有釣魚竿才觸發自動補充
         if (!mainHand.isOf(Items.FISHING_ROD)) return;
 
         long now = System.currentTimeMillis();
@@ -70,7 +93,7 @@ public final class AutoBaitReplacer {
                     false
             );
         } else {
-            // 背包完全沒魚餌了，關閉補給狀態，等待下次手動放置
+            // 背包沒魚餌了，關閉自動補充狀態，等待下次手動裝備
             offhandHadBait = false;
         }
     }
@@ -95,7 +118,7 @@ public final class AutoBaitReplacer {
             List<Text> tooltip = stack.getTooltip(Item.TooltipContext.DEFAULT, player, TooltipType.BASIC);
             for (Text line : tooltip) {
                 String text = line.getString();
-                if (text.contains("魚餌") || text.contains("放在副手")) {
+                if (text.contains("魚餌") && text.contains("放在副手")) {
                     return true;
                 }
             }

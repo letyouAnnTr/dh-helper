@@ -2,13 +2,13 @@ package tw.goodw.dirthelper;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import com.google.gson.reflect.TypeToken;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.ClientPlayerEntity;
@@ -26,14 +26,13 @@ import net.minecraft.util.math.BlockPos;
 import tw.goodw.dirthelper.mixin.FishingBobberAccessor;
 
 import java.io.IOException;
+import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -44,10 +43,17 @@ import java.util.regex.Pattern;
 
 public final class DailyStatsTracker {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("chat-math-helper/daily-stats.json");
+    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("dirt_helper/daily-stats.json");
+
+    // 使用 TypeToken.getParameterized 免除泛型擦除與匿名類別帶來的 IDE 報錯
+    private static final Type RECORD_MAP_TYPE = TypeToken.getParameterized(Map.class, String.class, DailyRecord.class).getType();
+
     private static final Pattern DATE = Pattern.compile("(?<!\\d)(20\\d{2})\\s*[-/.年]\\s*(\\d{1,2})\\s*[-/.月]\\s*(\\d{1,2})\\s*日?(?!\\d)");
     private static final Pattern SHORT_DATE = Pattern.compile("(?<!\\d)(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*日?(?!\\d)");
+
+    // 匹配 Action Bar 上的農耕總數，如 "（1,421,190）"
     private static final Pattern FARM_COUNT = Pattern.compile("[（(]\\s*([0-9][0-9,]*)\\s*[）)]");
+
     private static final Pattern FISH_CATCH_NOTICE = Pattern.compile("釣到了|釣獲|捕獲了|caught\\s+", Pattern.CASE_INSENSITIVE);
     private static final Pattern DICE_MARKER = Pattern.compile("本\\s*輪");
     private static final Pattern DICE_WIN = Pattern.compile("獲勝|勝利|贏|\\bwon\\b|\\bwin\\b", Pattern.CASE_INSENSITIVE);
@@ -56,6 +62,7 @@ public final class DailyStatsTracker {
     private static final long TOAST_MS = 1_700;
     private static final long DATE_CHECK_INTERVAL_MS = 1_000;
     private static final long SAVE_INTERVAL_MS = 2_000;
+
     private static final Map<String, DailyRecord> RECORDS = new HashMap<>();
     private static final Queue<Toast> TOASTS = new ArrayDeque<>();
     private static String activeDate;
@@ -136,12 +143,11 @@ public final class DailyStatsTracker {
                 || (oldId.equals("suspicious_gravel") && newId.equals("gravel"));
         if (!suspicious || !resolved) return;
         Long interactedAt = LOCAL_BRUSH_TARGETS.remove(pos);
-        // The server updates the block only after brushing finishes; the key and crosshair
-        // may have changed by then. The matching local brush interaction is the ownership check.
         if (interactedAt != null && System.currentTimeMillis() - interactedAt <= BRUSH_COMPLETION_WINDOW_MS) {
             increment(Category.ARCHAEOLOGY, 1);
         }
     }
+
     public static void showToday(MinecraftClient client) {
         refreshDate(client);
         DailyRecord record = recordFor(activeDate);
@@ -166,7 +172,6 @@ public final class DailyStatsTracker {
         LOCAL_BRUSH_TARGETS.entrySet().removeIf(entry -> now - entry.getValue() > BRUSH_COMPLETION_WINDOW_MS);
         if (client.player == null) {
             lastFarmCounter = null;
-            return;
         }
     }
 
@@ -180,14 +185,15 @@ public final class DailyStatsTracker {
         if (now - lastFishActionbarAt > 2_000) increment(Category.FISHING, 1);
         lastFishReelAt = now;
     }
+
     private static void onChat(Text message) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return;
         String raw = clean(message.getString());
         String ownName = client.player.getGameProfile().name();
         if (ownName.isBlank() || !containsOwnName(raw, ownName)) return;
-        boolean mathCue = Pattern.compile("\u6578\u5b78|\u7b97\u5f0f|\u7b54\u6848|\u7b54\u984c|\u7b54\u5c0d|\\bmath\\b|\\banswer\\b", Pattern.CASE_INSENSITIVE).matcher(raw).find();
-        boolean successCue = Pattern.compile("\u7b54\u5c0d|\u6b63\u78ba|\u606d\u559c|\u7372\u52dd|\u52dd\u5229|\u6210\u529f|\\bcorrect\\b|\\bwon\\b|\\bwin\\b", Pattern.CASE_INSENSITIVE).matcher(raw).find();
+        boolean mathCue = Pattern.compile("數學|算式|答案|答題|答對|\\bmath\\b|\\banswer\\b", Pattern.CASE_INSENSITIVE).matcher(raw).find();
+        boolean successCue = Pattern.compile("答對|正確|恭喜|獲勝|勝利|成功|\\bcorrect\\b|\\bwon\\b|\\bwin\\b", Pattern.CASE_INSENSITIVE).matcher(raw).find();
         if (!mathCue || !successCue) return;
         long now = System.currentTimeMillis();
         if (!raw.equals(lastMathMessage) || now - lastMathMessageAt > 1_500) {
@@ -201,6 +207,7 @@ public final class DailyStatsTracker {
         String raw = clean(message.getString());
         long now = System.currentTimeMillis();
         MinecraftClient client = MinecraftClient.getInstance();
+
         if (FISH_CATCH_NOTICE.matcher(raw).find()) {
             if (now - lastFishReelAt > 2_000
                     && (!raw.equals(lastFishActionbar) || now - lastFishActionbarAt > 1_500)) {
@@ -209,6 +216,7 @@ public final class DailyStatsTracker {
             lastFishActionbar = raw;
             lastFishActionbarAt = now;
         }
+
         if (client.player != null && DICE_MARKER.matcher(raw).find()
                 && containsOwnName(raw, client.player.getGameProfile().name()) && DICE_WIN.matcher(raw).find()) {
             if (!raw.equals(lastDiceMessage) || now - lastDiceMessageAt > 2_500) {
@@ -217,20 +225,42 @@ public final class DailyStatsTracker {
                 lastDiceMessageAt = now;
             }
         }
+
         Matcher farm = FARM_COUNT.matcher(raw);
         if (farm.find() && client.player != null) {
             try {
                 int current = Integer.parseInt(farm.group(1).replace(",", ""));
-                if (now <= farmWindowUntil && lastFarmCounter != null && current != lastFarmCounter) {
-                    increment(Category.FARMING, Math.abs(current - lastFarmCounter));
+
+                // 1. 登入後或長時間未挖田，第一次抓到 current 時：對齊基準點並直接計算 +1
+                if (lastFarmCounter == null) {
+                    lastFarmCounter = current;
+                    if (now <= farmWindowUntil) {
+                        increment(Category.FARMING, 1);
+                    }
+                } else {
+                    int diff = current - lastFarmCounter;
+
+                    // 2. 正常連續採收 (1 ~ 100 內的增量)
+                    if (diff > 0 && diff <= 100) {
+                        if (now <= farmWindowUntil) {
+                            increment(Category.FARMING, diff);
+                        }
+                        lastFarmCounter = current;
+                    }
+                    // 3. 跨度異常 (如斷線重新登入、換分流) -> 重新自動校正基準點，當次仍計 +1
+                    else if (diff < 0 || diff > 100) {
+                        lastFarmCounter = current;
+                        if (now <= farmWindowUntil) {
+                            increment(Category.FARMING, 1);
+                        }
+                    }
                 }
-                // Keep a baseline while the counter is visible, including before the first harvest.
-                lastFarmCounter = current;
             } catch (NumberFormatException ignored) {
                 lastFarmCounter = null;
             }
         }
     }
+
     private static void refreshDate(MinecraftClient client) {
         long now = System.currentTimeMillis();
         if (activeDate != null && now < nextDateCheckAt) return;
@@ -300,12 +330,18 @@ public final class DailyStatsTracker {
         DailyRecord record = recordFor(activeDate);
         record.counts.merge(category.name(), amount, Integer::sum);
         dirty = true;
+        addToast(category.label, amount);
+    }
+
+    private static void addToast(String label, int amount) {
+        if (amount <= 0) return;
         long now = System.currentTimeMillis();
         Toast previous = TOASTS.peek();
-        int shownAmount = previous != null && previous.label.equals(category.label)
-                && now - previous.createdAt <= TOAST_MS ? previous.amount + amount : amount;
+        int shownAmount = (previous != null && previous.label.equals(label) && now - previous.createdAt <= TOAST_MS)
+                ? previous.amount + amount
+                : amount;
         TOASTS.clear();
-        TOASTS.add(new Toast(category.label, shownAmount, now));
+        TOASTS.add(new Toast(label, shownAmount, now));
     }
 
     private static void renderToasts(DrawContext context, net.minecraft.client.render.RenderTickCounter counter) {
@@ -316,10 +352,9 @@ public final class DailyStatsTracker {
         Toast toast = TOASTS.peek();
         String label = "+" + toast.amount + "   " + toast.label;
         int width = client.textRenderer.getWidth(label) + 18;
-        // Keep the toast on the right, lifted above the lower-right subtitle area.
         int x = client.getWindow().getScaledWidth() - width - 8;
         int y = client.getWindow().getScaledHeight() - 24;
-        int remaining = (int)(255 * Math.min(1, (TOAST_MS - (now - toast.createdAt)) / 200.0));
+        int remaining = (int) (255 * Math.min(1.0, (TOAST_MS - (now - toast.createdAt)) / 200.0));
         int background = (Math.max(0, Math.min(220, remaining)) << 24) | 0x101821;
         context.fill(x, y, x + width, y + 16, background);
         context.fill(x, y, x + width, y + 1, 0xFF42D9C8);
@@ -333,8 +368,7 @@ public final class DailyStatsTracker {
     private static void load() {
         if (!Files.exists(FILE)) return;
         try {
-            Map<String, DailyRecord> saved = GSON.fromJson(Files.readString(FILE),
-                    new com.google.gson.reflect.TypeToken<Map<String, DailyRecord>>() {}.getType());
+            Map<String, DailyRecord> saved = GSON.fromJson(Files.readString(FILE), RECORD_MAP_TYPE);
             if (saved != null) RECORDS.putAll(saved);
         } catch (IOException | RuntimeException exception) {
             System.err.println("Could not load daily activity: " + exception.getMessage());

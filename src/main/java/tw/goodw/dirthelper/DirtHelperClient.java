@@ -6,12 +6,18 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.item.ItemStack;
+import net.minecraft.registry.tag.ItemTags;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
@@ -29,8 +35,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 
 public final class DirtHelperClient implements ClientModInitializer {
-    private static final long QUESTION_INTERVAL_MS = 10 * 60 * 1_000L;
-    private static final long QUESTION_WARNING_MS = 15 * 1_000L;
     private static final Pattern EXPRESSION = Pattern.compile(
             "(?<![\\p{L}\\d.])([+\\-]?[0-9(][0-9\\s().+*/xX%\\-]*?)\\s*=\\s*\\?"
     );
@@ -48,15 +52,43 @@ public final class DirtHelperClient implements ClientModInitializer {
     public void onInitializeClient() {
         if (marketTrackingEnabled) AuctionPriceTracker.initialize();
         DailyStatsTracker.initialize();
+        AutoToolSwapper.initialize();
         AutoBaitReplacer.initialize();
         AutoSellManager.initialize();
+        DungeonTrailRenderer.initialize();
+        DungeonMapHud.initialize();
         FishTideTracker.initialize();
         SellBlacklistManager.initialize();
-        AutoToolReplacer.initialize();
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> capture(message));
         ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> capture(message));
         ClientTickEvents.END_CLIENT_TICK.register(DirtHelperClient::tickReminders);
         HudRenderCallback.EVENT.register(DirtHelperClient::render);
+
+        // ⛏️ 1.21.11 相容：手持鎬子按右鍵切換礦物重生提醒
+        UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
+            if (!world.isClient() || hand != Hand.MAIN_HAND) return ActionResult.PASS;
+
+            ItemStack mainHandStack = player.getStackInHand(hand);
+            if (!mainHandStack.isIn(ItemTags.PICKAXES)) return ActionResult.PASS;
+
+            BlockPos pos = hitResult.getBlockPos().toImmutable();
+            OreTimer timer = ORE_TIMERS.get(pos);
+            if (timer == null) {
+                timer = createOreTimer(world.getBlockState(pos));
+            }
+
+            if (timer != null) {
+                if (REMINDERS.remove(pos) != null) {
+                    player.sendMessage(Text.literal("§c[DirtHelper] 已取消 " + timer.name + " 的重生提醒"), true);
+                } else {
+                    REMINDERS.put(pos, timer);
+                    player.sendMessage(Text.literal("§a[DirtHelper] 已設定 " + timer.name + " 的重生提醒"), true);
+                }
+                return ActionResult.SUCCESS;
+            }
+            return ActionResult.PASS;
+        });
+
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
                 ClientCommandManager.literal("dh")
                         .then(ClientCommandManager.literal("timer")
@@ -79,36 +111,18 @@ public final class DirtHelperClient implements ClientModInitializer {
                             DailyStatsTracker.showToday(MinecraftClient.getInstance());
                             return 1;
                         }))
-                        .then(ClientCommandManager.literal("remind").executes(context -> {
-                            MinecraftClient client = MinecraftClient.getInstance();
-                            if (client.crosshairTarget instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
-                                BlockPos pos = hit.getBlockPos().toImmutable();
-                                OreTimer timer = ORE_TIMERS.get(pos);
-                                if (timer == null) {
-                                    context.getSource().sendError(Text.literal("\u9019\u683c\u4e0d\u662f\u5df2\u8a18\u9304\u7684\u7916\u7269"));
-                                } else if (REMINDERS.remove(pos) != null) {
-                                    context.getSource().sendFeedback(Text.literal("\u5df2\u53d6\u6d88\u9019\u683c\u7684\u91cd\u751f\u63d0\u9192"));
-                                } else {
-                                    REMINDERS.put(pos, timer);
-                                    context.getSource().sendFeedback(Text.literal("\u5df2\u65b0\u589e " + timer.name + " \u91cd\u751f\u63d0\u9192"));
-                                }
-                            } else {
-                                context.getSource().sendError(Text.literal("\u8acb\u5148\u77c4\u6e96\u8a18\u9304\u7684\u77ff\u7269\u65b9\u584a"));
-                            }
-                            return 1;
-                        }))
                         .then(ClientCommandManager.literal("market")
                                 .then(ClientCommandManager.literal("normal").then(
                                         ClientCommandManager.argument("price", DoubleArgumentType.doubleArg()).executes(context -> {
                                             double price = DoubleArgumentType.getDouble(context, "price");
                                             if (price != -1 && price <= 0) {
-                                                context.getSource().sendError(Text.literal("\u8acb\u8f38\u5165\u6b63\u6578\u55ae\u50f9\uff0c\u6216\u4ee5 -1 \u53d6\u6d88\u8a2d\u5b9a"));
+                                                context.getSource().sendError(Text.literal("請輸入正數單價，或以 -1 取消設定"));
                                             } else if (!AuctionPriceTracker.setNormalPriceForHoveredItem(price)) {
-                                                context.getSource().sendError(Text.literal("\u8acb\u5148\u5728\u62cd\u8ce3\u9801\u9762\u9ede\u9078\u5546\u54c1\u7269\u54c1\u6b04\uff0c\u518d\u8f38\u5165\u6307\u4ee4"));
+                                                context.getSource().sendError(Text.literal("請先在拍賣頁面點選商品物品欄，再輸入指令"));
                                             } else if (price == -1) {
-                                                context.getSource().sendFeedback(Text.literal("\u5df2\u53d6\u6d88\u6b64\u5546\u54c1\u7684\u6b63\u5e38\u55ae\u50f9"));
+                                                context.getSource().sendFeedback(Text.literal("已取消此商品的正常單價"));
                                             } else {
-                                                context.getSource().sendFeedback(Text.literal("\u6b63\u5e38\u55ae\u50f9\u5df2\u8a2d\u70ba " + String.format(Locale.ROOT, "%.2f$", price)));
+                                                context.getSource().sendFeedback(Text.literal("正常單價已設為 " + String.format(Locale.ROOT, "%.2f$", price)));
                                             }
                                             return 1;
                                         }))))
@@ -119,11 +133,20 @@ public final class DirtHelperClient implements ClientModInitializer {
         marketTrackingEnabled = false;
     }
 
+    public static final KeyBinding.Category DIRT_HELPER_CATEGORY =
+            KeyBinding.Category.create(Identifier.of("dirthelper", "general"));
+
     public static void onBlockChanged(BlockPos pos, BlockState oldState, BlockState newState) {
         DailyStatsTracker.recordBlockTransition(pos, oldState, newState);
         if (!newState.isOf(Blocks.BEDROCK)) return;
         OreTimer timer = createOreTimer(oldState);
-        if (timer != null) rememberOreTimer(pos, new OreTimer(timer.name, timer.duration, System.currentTimeMillis()));
+        if (timer != null) {
+            OreTimer newTimer = new OreTimer(timer.name, timer.duration, System.currentTimeMillis());
+            rememberOreTimer(pos, newTimer);
+            if (REMINDERS.containsKey(pos)) {
+                REMINDERS.put(pos, newTimer);
+            }
+        }
     }
 
     public static void onOreMined(BlockPos pos, BlockState state) {
@@ -134,7 +157,11 @@ public final class DirtHelperClient implements ClientModInitializer {
         OreTimer timer = createOreTimer(state);
         if (timer == null) return;
         long now = System.currentTimeMillis();
-        rememberOreTimer(pos, new OreTimer(timer.name, timer.duration, now));
+        OreTimer newTimer = new OreTimer(timer.name, timer.duration, now);
+        rememberOreTimer(pos, newTimer);
+        if (REMINDERS.containsKey(pos)) {
+            REMINDERS.put(pos, newTimer);
+        }
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player != null) client.player.sendMessage(Text.literal(timer.name + " timer started"), true);
     }
@@ -143,10 +170,10 @@ public final class DirtHelperClient implements ClientModInitializer {
         String id = net.minecraft.registry.Registries.BLOCK.getId(state.getBlock()).getPath().toLowerCase(Locale.ROOT);
         long duration;
         String name;
-        if (id.contains("ancient_debris")) { duration = 450_000; name = "\u9060\u53e4\u907a\u9ab8"; }
-        else if (id.contains("emerald")) { duration = 180_000; name = "\u7da0\u5bf6\u77f3"; }
-        else if (id.contains("diamond")) { duration = 120_000; name = "\u947d\u77f3"; }
-        else if (id.contains("gold")) { duration = 45_000; name = "\u91d1\u7926"; }
+        if (id.contains("ancient_debris")) { duration = 450_000; name = "遠古遺骸"; }
+        else if (id.contains("emerald")) { duration = 180_000; name = "綠寶石"; }
+        else if (id.contains("diamond")) { duration = 120_000; name = "鑽石"; }
+        else if (id.contains("gold")) { duration = 45_000; name = "金礦"; }
         else return null;
         return new OreTimer(name, duration, 0);
     }
@@ -159,6 +186,7 @@ public final class DirtHelperClient implements ClientModInitializer {
             iterator.remove();
         }
     }
+
     private static void capture(Text text) {
         String raw = text.getString()
                 .replace('\u2212', '-')
@@ -166,7 +194,7 @@ public final class DirtHelperClient implements ClientModInitializer {
                 .replace('\uFF0B', '+').replace('\u00F7', '/')
                 .replace('\uFF1D', '=').replace('\uFF1F', '?');
         if (EXPRESSION.matcher(raw).find()) {
-            nextQuestionAt = System.currentTimeMillis() + QUESTION_INTERVAL_MS;
+            nextQuestionAt = System.currentTimeMillis() + (10 * 60 * 1000L);
         }
     }
 
@@ -180,6 +208,7 @@ public final class DirtHelperClient implements ClientModInitializer {
             if (timer != null && client.world.getBlockState(pos).isOf(Blocks.BEDROCK)) {
                 long elapsed = Math.max(0, now - timer.started);
                 long remain = Math.max(0, timer.duration - elapsed);
+
                 String line = timer.name + "  " + String.format(Locale.ROOT, "%d:%02d", remain / 60_000, (remain / 1_000) % 60);
                 int panelX = 8;
                 int panelY = 8;
@@ -207,7 +236,7 @@ public final class DirtHelperClient implements ClientModInitializer {
         } else {
             long remaining = Math.max(0, nextQuestionAt - now);
             long seconds = remaining / 1_000;
-            if (remaining <= QUESTION_WARNING_MS) {
+            if (remaining <= (15 * 1000L)) {
                 line = "數學題快出來！搶答倒數 " + formatTime(seconds);
                 color = 0xFFFF7676;
             } else {
@@ -226,22 +255,22 @@ public final class DirtHelperClient implements ClientModInitializer {
 
     private static void tickReminders(MinecraftClient client) {
         long now = System.currentTimeMillis();
-        Iterator<Map.Entry<BlockPos, OreTimer>> reminderIterator = REMINDERS.entrySet().iterator();
+        var reminderIterator = REMINDERS.entrySet().iterator();
         while (reminderIterator.hasNext()) {
             var entry = reminderIterator.next();
             OreTimer timer = entry.getValue();
-            if (now >= timer.started + timer.duration) {
+            if (timer.started > 0 && now >= timer.started + timer.duration) {
                 reminderIterator.remove();
                 if (client.player != null) {
                     String location = findLocation(client);
-                    MutableText notification = Text.literal("\u2726 ").formatted(Formatting.AQUA);
+                    MutableText notification = Text.literal("✦ ").formatted(Formatting.AQUA);
                     if (location != null) {
-                        notification.append(Text.literal("\u4f60\u4f4d\u65bc").formatted(Formatting.GRAY));
+                        notification.append(Text.literal("你位於").formatted(Formatting.GRAY));
                         notification.append(Text.literal(location).formatted(Formatting.AQUA, Formatting.BOLD));
-                        notification.append(Text.literal("\u7684").formatted(Formatting.GRAY));
+                        notification.append(Text.literal("的").formatted(Formatting.GRAY));
                     }
                     notification.append(Text.literal(timer.name).formatted(Formatting.GOLD, Formatting.BOLD));
-                    notification.append(Text.literal("\u91cd\u751f\u4e86\uff01").formatted(Formatting.GREEN));
+                    notification.append(Text.literal("重生了！").formatted(Formatting.GREEN));
                     client.player.sendMessage(notification, false);
                     client.player.playSound(net.minecraft.sound.SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), 1.0f, 1.4f);
                 }
@@ -249,7 +278,7 @@ public final class DirtHelperClient implements ClientModInitializer {
         }
     }
 
-    private static String findLocation(MinecraftClient client) {
+    public static String findLocation(MinecraftClient client) {
         if (client.world == null) return null;
         var scoreboard = client.world.getScoreboard();
         var objective = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
@@ -257,14 +286,14 @@ public final class DirtHelperClient implements ClientModInitializer {
 
         for (var entry : scoreboard.getScoreboardEntries(objective)) {
             String line = entry.name().getString();
-            int label = line.indexOf("\u6240\u5728\u5730");
+            int label = line.indexOf("所在地");
             if (label < 0) continue;
 
-            int separator = Math.max(line.indexOf(':', label), line.indexOf('\uff1a', label));
+            int separator = Math.max(line.indexOf(':', label), line.indexOf('：', label));
             if (separator < 0) continue;
             String location = line.substring(separator + 1).replaceAll("[\\s\\u00A0\\u3000]+", " ").trim();
-            int branch = location.indexOf("\uff08\u5206\u6d41");
-            if (branch < 0) branch = location.indexOf("(\u5206\u6d41");
+            int branch = location.indexOf("（分流");
+            if (branch < 0) branch = location.indexOf("(分流");
             if (branch >= 0) location = location.substring(0, branch).trim();
             if (!location.isEmpty()) return location;
         }
@@ -275,7 +304,6 @@ public final class DirtHelperClient implements ClientModInitializer {
         return String.format(Locale.ROOT, "%02d:%02d", totalSeconds / 60, totalSeconds % 60);
     }
 
-    /** Kept for compatibility with the chat screen mixin; timer-only mode never fills answers. */
     public static String activeAnswer() {
         return null;
     }

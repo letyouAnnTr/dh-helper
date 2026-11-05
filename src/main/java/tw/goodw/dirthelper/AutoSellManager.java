@@ -31,20 +31,17 @@ public final class AutoSellManager {
     private static long unequippedStartTime = 0;
 
     private AutoSellManager() {}
-
     public static void initialize() {
         if (initialized) return;
         initialized = true;
 
         // 建立單一共用分類，避免重複註冊觸發 Crash
-        KeyBinding.Category category = KeyBinding.Category.create(Identifier.of("dirthelper", "general"));
-
-        // 1. 自動出售切換快捷鍵 (V 鍵)
+        // 1. 自動出售切換快捷鍵 (Z 鍵)
         toggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.dirthelper.auto_sell",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_Z,
-                category
+                DirtHelperClient.DIRT_HELPER_CATEGORY
         ));
 
         // 2. 開啟黑名單 GUI 快捷鍵 (B 鍵)
@@ -52,7 +49,7 @@ public final class AutoSellManager {
                 "key.dirthelper.sell_blacklist_gui",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_B,
-                category
+                DirtHelperClient.DIRT_HELPER_CATEGORY
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(AutoSellManager::tick);
@@ -66,7 +63,7 @@ public final class AutoSellManager {
 
         long now = System.currentTimeMillis();
 
-        // 快捷鍵 V 切換開關
+        // 快捷鍵 Z 切換開關
         while (toggleKey.wasPressed()) {
             if (!enabled) {
                 if (!AUTO_DISABLE_ON_UNEQUIP || isHoldingTool(player)) {
@@ -104,6 +101,14 @@ public final class AutoSellManager {
                 }
             }
         }
+
+        // ─── 【新增功能】：釣魚時主動偵測背包全滿 ───
+        if (enabled && isFishing(player) && isInventoryFull(player)) {
+            if (now - lastSellTime >= COOLDOWN_MS) {
+                lastSellTime = now;
+                SellBlacklistManager.executeProtectedSell(client);
+            }
+        }
     }
 
     private static void onMessage(Text message) {
@@ -128,5 +133,20 @@ public final class AutoSellManager {
         return mainHand.isIn(ItemTags.HOES)
                 || mainHand.isIn(ItemTags.SHOVELS)
                 || mainHand.isOf(Items.FISHING_ROD);
+    }
+
+    // ─── 【新增輔助方法 1】：判斷玩家是否正在釣魚（浮標實體存在） ───
+    private static boolean isFishing(ClientPlayerEntity player) {
+        return player.fishHook != null;
+    }
+
+    // ─── 【新增輔助方法 2】：檢查主背包 (Slot 0 ~ 35) 是否完全填滿 ───
+    private static boolean isInventoryFull(ClientPlayerEntity player) {
+        for (int i = 0; i < 36; i++) {
+            if (player.getInventory().getStack(i).isEmpty()) {
+                return false; // 只要有一個欄位是空的，就代表尚未全滿
+            }
+        }
+        return true;
     }
 }
