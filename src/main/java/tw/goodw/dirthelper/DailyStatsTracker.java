@@ -213,13 +213,6 @@ public final class DailyStatsTracker {
             }
         }
 
-        // 🎯 首次登入教學跳出觸發 (避開其他視窗)
-        if (pendingTutorialPopup && System.currentTimeMillis() >= scanDelayTimer + 1500) {
-            if (client.currentScreen == null) {
-                pendingTutorialPopup = false;
-                client.setScreen(new DirtHelperTutorialScreen());
-            }
-        }
 
         if (client.currentScreen instanceof HandledScreen<?> screen) {
             Text titleText = screen.getTitle();
