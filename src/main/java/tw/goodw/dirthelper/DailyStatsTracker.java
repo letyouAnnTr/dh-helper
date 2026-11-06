@@ -30,6 +30,7 @@ public final class DailyStatsTracker {
     private static boolean initialized = false;
     public static String currentDateStr = "";
     private static boolean tutorialCompleted = false;
+    private static boolean hasScannedToday = false; // 🎯 防止同日重複自動跳出起算提示
 
     public static final Map<String, Long> BASELINE_STATS = new HashMap<>();
     public static final Map<String, Long> CURRENT_STATS = new HashMap<>();
@@ -131,7 +132,8 @@ public final class DailyStatsTracker {
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             checkDateReset();
-            if (BASELINE_STATS.isEmpty()) {
+            // 🎯 只有在今天完全沒有起算基準資料且未掃描過時才觸發自動掃描
+            if (BASELINE_STATS.isEmpty() && !hasScannedToday) {
                 pendingAutoScan = true;
                 isMidnightReset = false;
                 scanDelayTimer = System.currentTimeMillis() + 3000;
@@ -161,6 +163,11 @@ public final class DailyStatsTracker {
                 if (data.baseline != null) BASELINE_STATS.putAll(data.baseline);
                 if (data.current != null) CURRENT_STATS.putAll(data.current);
                 if (data.mapStats != null) TreasureMapTracker.TODAY_MAP_STATS.putAll(data.mapStats);
+
+                // 🎯 若檔名日期與今天相符且存有基準數據，鎖定防止重登重複掃描
+                if (LocalDate.now().toString().equals(currentDateStr) && !BASELINE_STATS.isEmpty()) {
+                    hasScannedToday = true;
+                }
             }
         } catch (Exception e) {
             e.printStackTrace();
@@ -192,6 +199,7 @@ public final class DailyStatsTracker {
             BASELINE_STATS.clear();
             CURRENT_STATS.clear();
             TreasureMapTracker.TODAY_MAP_STATS.clear();
+            hasScannedToday = false; // 🎯 跨日自動解鎖標籤
 
             pendingAutoScan = true;
             isMidnightReset = true;
@@ -200,6 +208,8 @@ public final class DailyStatsTracker {
         } else if (currentDateStr.isEmpty()) {
             currentDateStr = today;
             saveConfig();
+        } else if (!BASELINE_STATS.isEmpty()) {
+            hasScannedToday = true;
         }
     }
 
@@ -234,6 +244,7 @@ public final class DailyStatsTracker {
                 }
 
                 if (scannedAny) {
+                    hasScannedToday = true; // 🎯 標記今日已完成掃描紀錄
                     saveConfig();
 
                     if (pendingDailyCommand) {
