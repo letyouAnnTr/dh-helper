@@ -13,25 +13,28 @@ import java.util.regex.Pattern;
 
 public class TreasureMapTracker {
 
-    private static final Pattern MAP_PATTERN = Pattern.compile("[泥土商店] 你(.+?)(破舊|古老|傳說)藏寶圖！");
+    private static final Pattern MAP_PATTERN = Pattern.compile("^\\[泥土商店\\] 你(.+?)(破舊|古老|傳說)藏寶圖！");
     public static final Map<String, Long> TODAY_MAP_STATS = new HashMap<>();
 
     public static void onChatMessage(String rawMessage) {
-        if (!rawMessage.contains("藏寶圖！")) return;
+        if (rawMessage == null) return;
 
-        Matcher matcher = MAP_PATTERN.matcher(rawMessage);
+        String cleanMsg = rawMessage.replaceAll("§.", "").trim();
+        if (!cleanMsg.startsWith("[泥土商店]") || !cleanMsg.contains("藏寶圖！")) return;
+
+        Matcher matcher = MAP_PATTERN.matcher(cleanMsg);
         if (matcher.find()) {
             String actionText = matcher.group(1);
             String rarity = matcher.group(2); // 破舊 / 古老 / 傳說
-            String category = parseCategory(actionText); // 考古 / 釣魚 / 挖土 / 農耕 / 挖礦 / 狩獵
+            String category = parseCategory(actionText); // 考古 / 釣魚 / 挖土 / 農耕 / 挖礦 / 狩獵 / 其他
 
-            String sourceKey = "藏寶圖_來源_" + category;
-            String rarityKey = "藏寶圖_品質_" + rarity;
-            String detailKey = "藏寶圖_詳細_" + category + "_" + rarity;
+            // 1. 總數與品質總計
+            addStat("藏寶圖_總數");
+            addStat("藏寶圖_品質_" + rarity);
+            addStat("藏寶圖_來源_" + category);
 
-            addStat(sourceKey);
-            addStat(rarityKey);
-            addStat(detailKey);
+            // 2. 精細紀錄：活動 + 品質 (例如: 藏寶圖_詳細_挖土_傳說)
+            addStat("藏寶圖_詳細_" + category + "_" + rarity);
 
             triggerEffects(category, rarity);
             DailyStatsTracker.saveConfig();
@@ -57,25 +60,11 @@ public class TreasureMapTracker {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.world == null) return;
 
-        Formatting rarityColor;
-
-        switch (rarity) {
-            case "傳說" -> {
-                rarityColor = Formatting.GOLD;
-                client.world.playSound(client.player, client.player.getBlockPos(),
-                        SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundCategory.PLAYERS, 1.0f, 1.0f);
-            }
-            case "古老" -> {
-                rarityColor = Formatting.LIGHT_PURPLE;
-                client.world.playSound(client.player, client.player.getBlockPos(),
-                        SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, 0.9f, 1.0f);
-            }
-            default -> {
-                rarityColor = Formatting.YELLOW;
-                client.world.playSound(client.player, client.player.getBlockPos(),
-                        SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, SoundCategory.PLAYERS, 1.0f, 0.8f);
-            }
-        }
+        Formatting rarityColor = switch (rarity) {
+            case "傳說" -> Formatting.GOLD;
+            case "古老" -> Formatting.LIGHT_PURPLE;
+            default -> Formatting.YELLOW;
+        };
 
         client.inGameHud.setTitleTicks(10, 40, 10);
         client.inGameHud.setTitle(Text.literal("✦ 尋獲藏寶圖！ ✦").formatted(rarityColor, Formatting.BOLD));

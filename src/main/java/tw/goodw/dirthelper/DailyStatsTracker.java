@@ -37,7 +37,7 @@ public final class DailyStatsTracker {
     private static final Path CONFIG_FILE = FabricLoader.getInstance().getConfigDir().resolve("dirthelper_daily_stats.json");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
-    private static class ConfigData {
+    public static class ConfigData {
         String date = "";
         boolean tutorialCompleted = false;
         long maxAutoSellPriceThreshold = 10000;
@@ -96,16 +96,21 @@ public final class DailyStatsTracker {
 
         reg("📜 其他", "其他數據", "數學答題", "其他_數學答題", "數學答題數:\\s*(\\d+)");
 
-        reg("🗺️ 藏寶圖", "藏寶圖數據", "挖土掉落", "藏寶圖_來源_挖土", "");
-        reg("🗺️ 藏寶圖", "藏寶圖數據", "釣魚掉落", "藏寶圖_來源_釣魚", "");
-        reg("🗺️ 藏寶圖", "藏寶圖數據", "考古出土", "藏寶圖_來源_考古", "");
-        reg("🗺️ 藏寶圖", "藏寶圖數據", "農耕撿到", "藏寶圖_來源_農耕", "");
-        reg("🗺️ 藏寶圖", "藏寶圖數據", "挖礦找到", "藏寶圖_來源_挖礦", "");
-        reg("🗺️ 藏寶圖", "藏寶圖數據", "狩獵掉落", "藏寶圖_來源_狩獵", "");
+        // 🗺️ 藏寶圖總覽
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "獲得總數", "藏寶圖_總數", "");
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "傳說總計", "藏寶圖_品質_傳說", "");
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "古老總計", "藏寶圖_品質_古老", "");
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "破舊總計", "藏寶圖_品質_破舊", "");
 
-        reg("🗺️ 藏寶圖", "藏寶圖數據", "破舊藏寶圖", "藏寶圖_品質_破舊", "");
-        reg("🗺️ 藏寶圖", "藏寶圖數據", "古老藏寶圖", "藏寶圖_品質_古老", "");
-        reg("🗺️ 藏寶圖", "藏寶圖數據", "傳說藏寶圖", "藏寶圖_品質_傳說", "");
+        // 🗺️ 7 大活動 × 3 種品質精細清單
+        String[] acts = {"挖土", "釣魚", "考古", "農耕", "挖礦", "狩獵", "其他"};
+        String[] rars = {"破舊", "古老", "傳說"};
+
+        for (String act : acts) {
+            for (String rar : rars) {
+                reg("🗺️ 藏寶圖", "藏寶圖數據", act + "-" + rar, "藏寶圖_詳細_" + act + "_" + rar, "");
+            }
+        }
     }
 
     private static void reg(String category, String cardHeader, String displayName, String key, String regex) {
