@@ -21,7 +21,19 @@ public final class SellBlacklistManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("dirt_helper/sell_blacklist.json");
     private static final Set<String> BLACKLIST = new HashSet<>();
+    // 🎯 1. 新增高價防賣門檻金額欄位 (預設 10000)
+    private static long maxAutoSellPriceThreshold = 10000;
 
+    // 🎯 2. 補上 Getter 方法
+    public static long getMaxAutoSellPriceThreshold() {
+        return maxAutoSellPriceThreshold;
+    }
+
+    // 🎯 3. 補上 Setter 方法 (更新時自動同步存檔)
+    public static void setMaxAutoSellPriceThreshold(long threshold) {
+        maxAutoSellPriceThreshold = threshold;
+        DailyStatsTracker.saveConfig();
+    }
     private SellBlacklistManager() {}
 
     public static void initialize() {

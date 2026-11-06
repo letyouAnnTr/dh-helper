@@ -5,7 +5,7 @@ import com.google.gson.GsonBuilder;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.block.BlockState;
+
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.component.DataComponentTypes;
@@ -15,7 +15,6 @@ import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
 
 import java.io.Reader;
 import java.io.Writer;
@@ -30,18 +29,21 @@ public final class DailyStatsTracker {
 
     private static boolean initialized = false;
     public static String currentDateStr = "";
+    private static boolean tutorialCompleted = false;
 
     public static final Map<String, Long> BASELINE_STATS = new HashMap<>();
     public static final Map<String, Long> CURRENT_STATS = new HashMap<>();
 
-    // 存檔路徑配置 (.minecraft/config/dirthelper_daily_stats.json)
     private static final Path CONFIG_FILE = FabricLoader.getInstance().getConfigDir().resolve("dirthelper_daily_stats.json");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     private static class ConfigData {
         String date = "";
+        boolean tutorialCompleted = false;
+        long maxAutoSellPriceThreshold = 10000;
         Map<String, Long> baseline = new HashMap<>();
         Map<String, Long> current = new HashMap<>();
+        Map<String, Long> mapStats = new HashMap<>();
     }
 
     public record StatMeta(String category, String displayName, String key) {}
@@ -52,67 +54,65 @@ public final class DailyStatsTracker {
     private static boolean pendingDailyCommand = false;
     private static boolean pendingAutoScan = false;
     private static boolean isMidnightReset = false;
+    private static boolean pendingTutorialPopup = false;
     private static long scanDelayTimer = 0;
     private static int scanTimeoutTicks = 0;
 
     static {
-        // ⛏️ 挖土數據[cite: 7]
         reg("⛏️ 挖土", "挖土數據", "泥土數量", "挖土_泥土", "泥土數量:\\s*(\\d+)");
         reg("⛏️ 挖土", "挖土數據", "挖土寶箱", "挖土_寶箱", "寶箱數量:\\s*(\\d+)");
 
-        // ⛏️ 挖礦數據[cite: 13]
         reg("⛏️ 挖礦", "挖礦數據", "採礦總數", "挖礦_總數", "總數量:\\s*(\\d+)");
         reg("⛏️ 挖礦", "挖礦數據", "挖礦寶箱", "挖礦_寶箱", "寶箱數量:\\s*(\\d+)");
 
-        // 🌾 農耕數據[cite: 12]
         reg("🌾 農耕", "農耕數據", "農耕總數", "農耕_總數", "總數量:\\s*(\\d+)");
         reg("🌾 農耕", "農耕數據", "農耕寶箱", "農耕_寶箱", "寶箱數量:\\s*(\\d+)");
 
-        // 🏹 狩獵數據[cite: 11]
         reg("🏹 狩獵", "狩獵數據", "狩獵總數", "狩獵_總數", "總數量:\\s*(\\d+)");
         reg("🏹 狩獵", "狩獵數據", "擊殺菁英", "狩獵_菁英", "菁英數量:\\s*(\\d+)");
         reg("🏹 狩獵", "狩獵數據", "狩獵寶箱", "狩獵_寶箱", "寶箱數量:\\s*(\\d+)");
 
-        // 🎣 釣魚數據[cite: 8]
         reg("🎣 釣魚", "釣魚數據", "釣魚總數", "釣魚_總數", "總數量:\\s*(\\d+)");
         reg("🎣 釣魚", "釣魚數據", "巨大化魚", "釣魚_巨大化", "巨大化數量:\\s*(\\d+)");
         reg("🎣 釣魚", "釣魚數據", "釣魚寶箱", "釣魚_寶箱", "寶箱數量:\\s*(\\d+)");
 
-        // 🗺️ 尋寶數據[cite: 8]
         reg("🗺️ 尋寶", "尋寶數據", "挖出寶藏", "尋寶_寶藏", "挖出寶藏:\\s*(\\d+)");
         reg("🗺️ 尋寶", "尋寶數據", "獲得寶物", "尋寶_寶物", "寶物數量:\\s*(\\d+)");
 
-        // 🏺 考古數據[cite: 7]
         reg("🏺 考古", "考古數據", "出土數量", "考古_出土", "出土數量:\\s*(\\d+)");
         reg("🏺 考古", "考古數據", "考古寶箱", "考古_寶箱", "寶箱數量:\\s*(\\d+)");
         reg("🏺 考古", "考古數據", "古物數量", "考古_古物", "古物數量:\\s*(\\d+)");
 
-        // ⚔️ 地牢數據[cite: 9]
         reg("⚔️ 地牢", "地牢數據", "地牢擊殺", "地牢_擊殺", "擊殺數:\\s*(\\d+)");
         reg("⚔️ 地牢", "地牢數據", "帶回遺物", "地牢_遺物", "帶回遺物:\\s*(\\d+)");
         reg("⚔️ 地牢", "地牢數據", "撤離層數", "地牢_撤離", "撤離層數:\\s*(\\d+)");
 
-        // 🏆 競技數據[cite: 10]
         reg("🏆 競技", "競技數據", "跑酷點數", "競技_跑酷點數", "跑酷完成點數:\\s*(\\d+)");
         reg("🏆 競技", "競技數據", "跑酷關卡", "競技_跑酷關卡", "跑酷通關關卡:\\s*(\\d+)");
         reg("🏆 競技", "競技數據", "無限跑酷", "競技_無限跑酷", "無限跑酷最高分:\\s*(\\d+)");
-        reg("🏆 競技", "競技數據", "水果盒子", "競技_水果盒子", "水果盒子最高分:\\s*(\\d+)");
-        reg("🏆 競技", "競技數據", "牆上有洞", "競技_牆上有洞", "牆上有洞最高分:\\s*(\\d+)");
 
-        // 🎲 桌遊數據[cite: 6]
         reg("🎲 桌遊", "桌遊數據", "日麻勝場", "桌遊_日麻勝場", "日麻勝場:\\s*(\\d+)");
         reg("🎲 桌遊", "桌遊數據", "台麻勝場", "桌遊_台麻勝場", "台麻勝場:\\s*(\\d+)");
-        reg("🎲 桌遊", "桌遊數據", "UNO 勝場", "桌遊_UNO勝場", "UNO\\s*勝場:\\s*(\\d+)");
-        reg("🎲 桌遊", "桌遊數據", "骰局勝場", "桌遊_骰局勝場", "骰局勝場:\\s*(\\d+)");
 
-        // 📜 其他數據[cite: 5]
         reg("📜 其他", "其他數據", "數學答題", "其他_數學答題", "數學答題數:\\s*(\\d+)");
-        reg("📜 其他", "其他數據", "Minecraftle", "其他_解謎", "Minecraftle\\s*解謎:\\s*(\\d+)");
+
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "挖土掉落", "藏寶圖_來源_挖土", "");
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "釣魚掉落", "藏寶圖_來源_釣魚", "");
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "考古出土", "藏寶圖_來源_考古", "");
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "農耕撿到", "藏寶圖_來源_農耕", "");
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "挖礦找到", "藏寶圖_來源_挖礦", "");
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "狩獵掉落", "藏寶圖_來源_狩獵", "");
+
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "破舊藏寶圖", "藏寶圖_品質_破舊", "");
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "古老藏寶圖", "藏寶圖_品質_古老", "");
+        reg("🗺️ 藏寶圖", "藏寶圖數據", "傳說藏寶圖", "藏寶圖_品質_傳說", "");
     }
 
     private static void reg(String category, String cardHeader, String displayName, String key, String regex) {
         METAS.add(new StatMeta(category, displayName, key));
-        CATEGORY_PATTERNS.computeIfAbsent(cardHeader, k -> new LinkedHashMap<>()).put(key, Pattern.compile(regex));
+        if (!regex.isEmpty()) {
+            CATEGORY_PATTERNS.computeIfAbsent(cardHeader, k -> new LinkedHashMap<>()).put(key, Pattern.compile(regex));
+        }
     }
 
     private DailyStatsTracker() {}
@@ -121,7 +121,6 @@ public final class DailyStatsTracker {
         if (initialized) return;
         initialized = true;
 
-        // 1. 遊戲啟動時優先讀取硬碟存檔
         loadConfig();
         checkDateReset();
 
@@ -132,40 +131,46 @@ public final class DailyStatsTracker {
                 isMidnightReset = false;
                 scanDelayTimer = System.currentTimeMillis() + 3000;
             }
+
+            if (!tutorialCompleted) {
+                pendingTutorialPopup = true;
+            }
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(DailyStatsTracker::onClientTick);
     }
 
-    public static void recordBlockTransition(BlockPos pos, BlockState oldState, BlockState newState) {}
-    public static void recordMinedBlock(BlockState state, ItemStack tool) {}
+    public static void setTutorialCompleted(boolean value) {
+        tutorialCompleted = value;
+        saveConfig();
+    }
 
-    /**
-     * 讀取 JSON 配置檔
-     */
     private static void loadConfig() {
         if (!Files.exists(CONFIG_FILE)) return;
         try (Reader reader = Files.newBufferedReader(CONFIG_FILE)) {
             ConfigData data = GSON.fromJson(reader, ConfigData.class);
             if (data != null) {
                 currentDateStr = data.date != null ? data.date : "";
+                tutorialCompleted = data.tutorialCompleted;
+                SellBlacklistManager.setMaxAutoSellPriceThreshold(data.maxAutoSellPriceThreshold);
                 if (data.baseline != null) BASELINE_STATS.putAll(data.baseline);
                 if (data.current != null) CURRENT_STATS.putAll(data.current);
+                if (data.mapStats != null) TreasureMapTracker.TODAY_MAP_STATS.putAll(data.mapStats);
             }
         } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
-    /**
-     * 寫入 JSON 配置檔
-     */
-    private static void saveConfig() {
+    public static void saveConfig() {
         try {
             ConfigData data = new ConfigData();
             data.date = currentDateStr;
+            data.tutorialCompleted = tutorialCompleted;
+            data.maxAutoSellPriceThreshold = SellBlacklistManager.getMaxAutoSellPriceThreshold();
             data.baseline = BASELINE_STATS;
             data.current = CURRENT_STATS;
+            data.mapStats = TreasureMapTracker.TODAY_MAP_STATS;
             try (Writer writer = Files.newBufferedWriter(CONFIG_FILE)) {
                 GSON.toJson(data, writer);
             }
@@ -178,10 +183,10 @@ public final class DailyStatsTracker {
         String today = LocalDate.now().toString();
 
         if (!currentDateStr.isEmpty() && !today.equals(currentDateStr)) {
-            // 跨日清空舊數據
             currentDateStr = today;
             BASELINE_STATS.clear();
             CURRENT_STATS.clear();
+            TreasureMapTracker.TODAY_MAP_STATS.clear();
 
             pendingAutoScan = true;
             isMidnightReset = true;
@@ -224,7 +229,7 @@ public final class DailyStatsTracker {
                 }
 
                 if (scannedAny) {
-                    saveConfig(); // 🎯 每次掃描成功後自動寫入 JSON 存檔
+                    saveConfig();
 
                     if (pendingDailyCommand) {
                         pendingDailyCommand = false;

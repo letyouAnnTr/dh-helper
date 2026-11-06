@@ -7,12 +7,15 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.LoreComponent;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class AutoSellManager {
@@ -21,6 +24,8 @@ public final class AutoSellManager {
     private static KeyBinding toggleKey;
     private static KeyBinding guiKey;
     private static final Pattern FULL_INV_PATTERN = Pattern.compile("背包已滿");
+    private static final Pattern SELL_PRICE_PATTERN = Pattern.compile("可售:\\s*\\$?([\\d,]+)");
+
     private static long lastSellTime = 0;
     private static final long COOLDOWN_MS = 2_000;
 
@@ -80,7 +85,7 @@ public final class AutoSellManager {
             }
         }
 
-        // 快捷鍵 B 開啟黑名單 GUI
+        // 快捷鍵 B 開啟黑名單與門檻 GUI
         while (guiKey.wasPressed()) {
             client.setScreen(new SellBlacklistScreen());
         }
@@ -124,5 +129,47 @@ public final class AutoSellManager {
         ItemStack mainHand = player.getMainHandStack();
         if (mainHand.isEmpty()) return false;
         return mainHand.isIn(ItemTags.HOES);
+    }
+
+    /**
+     * 判斷物品是否被保護 (手動黑名單 OR 售價超過高價防賣門檻)
+     */
+    public static boolean isProtected(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+
+        // 1. 手動黑名單比對
+        if (SellBlacklistManager.isBlacklisted(stack)) return true;
+
+        // 2. Lore 可售金額門檻比對
+        long price = extractSellPrice(stack);
+        long maxAllowedPrice = SellBlacklistManager.getMaxAutoSellPriceThreshold();
+
+        if (maxAllowedPrice > 0 && price >= maxAllowedPrice) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * 從物品 Lore 解析 "可售: <數字>"
+     */
+    public static long extractSellPrice(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return 0;
+        LoreComponent lore = stack.get(DataComponentTypes.LORE);
+        if (lore == null) return 0;
+
+        for (Text lineText : lore.lines()) {
+            String line = lineText.getString().replaceAll("§.", "").trim();
+            Matcher matcher = SELL_PRICE_PATTERN.matcher(line);
+
+            if (matcher.find()) {
+                try {
+                    String cleanPrice = matcher.group(1).replaceAll(",", "");
+                    return Long.parseLong(cleanPrice);
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        return 0;
     }
 }
