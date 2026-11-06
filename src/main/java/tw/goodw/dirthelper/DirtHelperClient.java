@@ -25,6 +25,7 @@ import net.minecraft.text.Text;
 import net.minecraft.text.MutableText;
 import net.minecraft.util.Formatting;
 import net.minecraft.scoreboard.ScoreboardDisplaySlot;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 
 import java.util.Locale;
 import java.util.Map;
@@ -38,6 +39,7 @@ public final class DirtHelperClient implements ClientModInitializer {
     private static final int ORE_TIMER_LIMIT = 4_096;
     private static final Pattern SERVER_TIME_PATTERN = Pattern.compile("([0-2]?\\d)[:：]([0-5]\\d)[:：]([0-5]\\d)");
 
+    private static boolean marketTrackingEnabled = true;
     private static final Map<BlockPos, OreTimer> ORE_TIMERS = new LinkedHashMap<>(256, 0.75f, true);
     private static final Map<BlockPos, OreTimer> REMINDERS = new HashMap<>();
     public record OreTimer(String name, long duration, long started) {}
@@ -67,36 +69,29 @@ public final class DirtHelperClient implements ClientModInitializer {
             if (!mainHandStack.isIn(ItemTags.PICKAXES)) return ActionResult.PASS;
 
             BlockPos pos = hitResult.getBlockPos().toImmutable();
+
+            // 1. 優先從已記錄的 ORE_TIMERS 快取取得 (適用於已變成基岩的礦物)
             OreTimer timer = ORE_TIMERS.get(pos);
 
-            // 1. 如果點擊的是已經有紀錄/計時中的基岩
+            // 2. 若無快取，嘗試從當前世界方塊狀態解析 (適用於未採掘的礦石)
+            if (timer == null) {
+                timer = createOreTimer(world.getBlockState(pos));
+            }
+
             if (timer != null) {
                 if (REMINDERS.remove(pos) != null) {
                     player.sendMessage(Text.literal("§c[DirtHelper] 已取消 " + timer.name + " 的重生提醒"), true);
                 } else {
+                    rememberOreTimer(pos, timer);
                     REMINDERS.put(pos, timer);
                     player.sendMessage(Text.literal("§a[DirtHelper] 已設定 " + timer.name + " 的重生提醒"), true);
                 }
                 return ActionResult.SUCCESS;
             }
-
-            // 2. 如果點擊的是尚未採掘的礦石
-            OreTimer stateTimer = createOreTimer(world.getBlockState(pos));
-            if (stateTimer != null) {
-                if (REMINDERS.remove(pos) != null) {
-                    player.sendMessage(Text.literal("§c[DirtHelper] 已取消 " + stateTimer.name + " 的重生提醒"), true);
-                } else {
-                    rememberOreTimer(pos, stateTimer);
-                    REMINDERS.put(pos, stateTimer);
-                    player.sendMessage(Text.literal("§a[DirtHelper] 已設定 " + stateTimer.name + " 的重生提醒"), true);
-                }
-                return ActionResult.SUCCESS;
-            }
-
             return ActionResult.PASS;
         });
 
-        // 註冊指令 /dh daily
+        // 註冊指令 /dh daily 與 /dh market
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
                 ClientCommandManager.literal("dh")
                         .then(ClientCommandManager.literal("daily").executes(context -> {
@@ -106,22 +101,28 @@ public final class DirtHelperClient implements ClientModInitializer {
         ));
     }
 
+    public static void disableMarketTracking() {
+        marketTrackingEnabled = false;
+    }
+
     public static final KeyBinding.Category DIRT_HELPER_CATEGORY =
             KeyBinding.Category.create(Identifier.of("dirthelper", "general"));
 
     public static void onBlockChanged(BlockPos pos, BlockState oldState, BlockState newState) {
-        // 🎯 1. 若舊方塊是礦石，先將其資訊記錄進 ORE_TIMERS 快取中
+        // 🎯 1. 舊方塊若是礦石，先把礦石型態寫入歷史快取 (防止 AIR 轉折遺失)
         OreTimer oldOreTimer = createOreTimer(oldState);
         if (oldOreTimer != null) {
             rememberOreTimer(pos, oldOreTimer);
         }
 
-        // 🎯 2. 當新方塊更新為基岩 (BEDROCK) 時，正向繼承礦物名稱並開啓伺服器時間倒數
+        // 🎯 2. 當新方塊變成基岩 (BEDROCK) 時，正向繼承礦種並設定伺服器時間起算
         if (newState.isOf(Blocks.BEDROCK)) {
-            OreTimer timer = ORE_TIMERS.get(pos);
-            if (timer != null) {
+            OreTimer existing = ORE_TIMERS.get(pos);
+            OreTimer baseTimer = (existing != null) ? existing : oldOreTimer;
+
+            if (baseTimer != null) {
                 long now = getCurrentServerTimeMs(MinecraftClient.getInstance());
-                OreTimer newTimer = new OreTimer(timer.name, timer.duration, now);
+                OreTimer newTimer = new OreTimer(baseTimer.name, baseTimer.duration, now);
                 rememberOreTimer(pos, newTimer);
                 if (REMINDERS.containsKey(pos)) {
                     REMINDERS.put(pos, newTimer);
@@ -131,11 +132,19 @@ public final class DirtHelperClient implements ClientModInitializer {
     }
 
     public static void onOreMined(BlockPos pos, BlockState state) {
+        MinecraftClient miningClient = MinecraftClient.getInstance();
+
         OreTimer timer = createOreTimer(state);
         if (timer == null) return;
 
-        // ⛏️ 採掘瞬間預先快取
-        rememberOreTimer(pos, timer);
+        // ⛏️ 採掘瞬間寫入起算時間與快取
+        long now = getCurrentServerTimeMs(miningClient);
+        OreTimer newTimer = new OreTimer(timer.name, timer.duration, now);
+        rememberOreTimer(pos, newTimer);
+
+        if (REMINDERS.containsKey(pos)) {
+            REMINDERS.put(pos, newTimer);
+        }
     }
 
     private static OreTimer createOreTimer(BlockState state) {
@@ -163,13 +172,14 @@ public final class DirtHelperClient implements ClientModInitializer {
         MinecraftClient client = MinecraftClient.getInstance();
         long now = getCurrentServerTimeMs(client);
 
-        // 渲染準心瞄準基岩時的礦物倒數計時面板
+        // 🎯 準心瞄準基岩時渲染倒數 HUD 條
         if (client.world != null && client.crosshairTarget instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
             BlockPos pos = hit.getBlockPos();
             OreTimer timer = ORE_TIMERS.get(pos);
+
             if (timer != null && timer.started > 0 && client.world.getBlockState(pos).isOf(Blocks.BEDROCK)) {
                 long elapsed = now - timer.started;
-                if (elapsed < 0) elapsed += 86_400_000L; // 自動處理跨日計算
+                if (elapsed < 0) elapsed += 86_400_000L; // 處理跨日/跨夜時間歸零問題
                 long remain = Math.max(0, timer.duration - elapsed);
 
                 String line = timer.name + "  " + String.format(Locale.ROOT, "%d:%02d", remain / 60_000, (remain / 1_000) % 60);
@@ -222,7 +232,7 @@ public final class DirtHelperClient implements ClientModInitializer {
     }
 
     /**
-     * 🎯 抓取右側計分板的伺服器時間 (HH:mm:ss) 並轉為毫秒戳記
+     * 🎯 讀取計分板中的伺服器時間 (HH:mm:ss) 並轉為毫秒戳記
      */
     public static long getCurrentServerTimeMs(MinecraftClient client) {
         if (client.world != null) {
