@@ -7,14 +7,16 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.LoreComponent;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class AutoSellManager {
@@ -23,6 +25,8 @@ public final class AutoSellManager {
     private static KeyBinding toggleKey;
     private static KeyBinding guiKey;
     private static final Pattern FULL_INV_PATTERN = Pattern.compile("背包已滿");
+    private static final Pattern SELL_PRICE_PATTERN = Pattern.compile("可售:\\s*\\$?([\\d,]+)");
+
     private static long lastSellTime = 0;
     private static final long COOLDOWN_MS = 2_000;
 
@@ -31,11 +35,11 @@ public final class AutoSellManager {
     private static long unequippedStartTime = 0;
 
     private AutoSellManager() {}
+
     public static void initialize() {
         if (initialized) return;
         initialized = true;
 
-        // 建立單一共用分類，避免重複註冊觸發 Crash
         // 1. 自動出售切換快捷鍵 (Z 鍵)
         toggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.dirthelper.auto_sell",
@@ -72,7 +76,7 @@ public final class AutoSellManager {
                     player.sendMessage(Text.literal("✦ 自動出售 (/sell)：").formatted(Formatting.AQUA, Formatting.BOLD)
                             .append(Text.literal("已開啟").formatted(Formatting.GREEN, Formatting.BOLD)), true);
                 } else {
-                    player.sendMessage(Text.literal("✦ 無法開啟自動出售：請先手持鋤頭、釣魚竿或鏟子！").formatted(Formatting.RED, Formatting.BOLD), true);
+                    player.sendMessage(Text.literal("✦ 無法開啟自動出售：請先手持工具（鋤頭/鎬子/鏟子/釣竿）！").formatted(Formatting.RED, Formatting.BOLD), true);
                 }
             } else {
                 enabled = false;
@@ -82,12 +86,12 @@ public final class AutoSellManager {
             }
         }
 
-        // 快捷鍵 B 開啟黑名單 GUI
+        // 快捷鍵 B 開啟黑名單與門檻 GUI
         while (guiKey.wasPressed()) {
             client.setScreen(new SellBlacklistScreen());
         }
 
-        // 工具緩衝離手關閉檢測
+        // 離手切換工具緩衝檢測 (切離工具 3 秒後自動關閉)
         if (enabled && AUTO_DISABLE_ON_UNEQUIP) {
             if (isHoldingTool(player)) {
                 unequippedStartTime = 0;
@@ -99,14 +103,6 @@ public final class AutoSellManager {
                     unequippedStartTime = 0;
                     player.sendMessage(Text.literal("✦ 切離工具超過 " + (GRACE_PERIOD_MS / 1000) + " 秒，自動出售已自動關閉").formatted(Formatting.YELLOW), true);
                 }
-            }
-        }
-
-        // ─── 【新增功能】：釣魚時主動偵測背包全滿 ───
-        if (enabled && isFishing(player) && isInventoryFull(player)) {
-            if (now - lastSellTime >= COOLDOWN_MS) {
-                lastSellTime = now;
-                SellBlacklistManager.executeProtectedSell(client);
             }
         }
     }
@@ -127,26 +123,58 @@ public final class AutoSellManager {
         }
     }
 
+    /**
+     * 判定主手是否手持工作工具 (鋤頭、鎬子、鏟子、釣魚竿)
+     */
     private static boolean isHoldingTool(ClientPlayerEntity player) {
         ItemStack mainHand = player.getMainHandStack();
         if (mainHand.isEmpty()) return false;
+
         return mainHand.isIn(ItemTags.HOES)
+                || mainHand.isIn(ItemTags.PICKAXES)
                 || mainHand.isIn(ItemTags.SHOVELS)
                 || mainHand.isOf(Items.FISHING_ROD);
     }
 
-    // ─── 【新增輔助方法 1】：判斷玩家是否正在釣魚（浮標實體存在） ───
-    private static boolean isFishing(ClientPlayerEntity player) {
-        return player.fishHook != null;
+    /**
+     * 判斷物品是否被保護 (手動黑名單 OR 售價超過高價防賣門檻)
+     */
+    public static boolean isProtected(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+
+        // 1. 手動黑名單比對
+        if (SellBlacklistManager.isBlacklisted(stack)) return true;
+
+        // 2. Lore 可售金額門檻比對
+        long price = extractSellPrice(stack);
+        long maxAllowedPrice = SellBlacklistManager.getMaxAutoSellPriceThreshold();
+
+        if (maxAllowedPrice > 0 && price >= maxAllowedPrice) {
+            return true;
+        }
+
+        return false;
     }
 
-    // ─── 【新增輔助方法 2】：檢查主背包 (Slot 0 ~ 35) 是否完全填滿 ───
-    private static boolean isInventoryFull(ClientPlayerEntity player) {
-        for (int i = 0; i < 36; i++) {
-            if (player.getInventory().getStack(i).isEmpty()) {
-                return false; // 只要有一個欄位是空的，就代表尚未全滿
+    /**
+     * 從物品 Lore 解析 "可售: <數字>"
+     */
+    public static long extractSellPrice(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return 0;
+        LoreComponent lore = stack.get(DataComponentTypes.LORE);
+        if (lore == null) return 0;
+
+        for (Text lineText : lore.lines()) {
+            String line = lineText.getString().replaceAll("§.", "").trim();
+            Matcher matcher = SELL_PRICE_PATTERN.matcher(line);
+
+            if (matcher.find()) {
+                try {
+                    String cleanPrice = matcher.group(1).replaceAll(",", "");
+                    return Long.parseLong(cleanPrice);
+                } catch (NumberFormatException ignored) {}
             }
         }
-        return true;
+        return 0;
     }
 }
