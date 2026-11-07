@@ -67,7 +67,6 @@ public final class DailyStatsTracker {
     private static boolean pendingDailyCommand = false;
     private static boolean pendingAutoScan = false;
     private static boolean isMidnightReset = false;
-
     private static long scanDelayTimer = 0;
     private static int scanTimeoutTicks = 0;
 
@@ -105,7 +104,11 @@ public final class DailyStatsTracker {
         reg("🏆 競技", "競技數據", "無限跑酷", "競技_無限跑酷", "無限跑酷最高分:\\s*(\\d+)");
 
         reg("🎲 桌遊", "桌遊數據", "日麻勝場", "桌遊_日麻勝場", "日麻勝場:\\s*(\\d+)");
+        reg("🎲 桌遊", "桌遊數據", "日麻最高", "桌遊_日麻最高點", "日麻和牌最高點:\\s*(\\d+)");
         reg("🎲 桌遊", "桌遊數據", "台麻勝場", "桌遊_台麻勝場", "台麻勝場:\\s*(\\d+)");
+        reg("🎲 桌遊", "桌遊數據", "台麻最高", "桌遊_台麻最高台", "台麻和牌最高台:\\s*(\\d+)");
+        reg("🎲 桌遊", "桌遊數據", "UNO勝場", "桌遊_UNO勝場", "UNO\\s*勝場:\\s*(\\d+)");
+        reg("🎲 桌遊", "桌遊數據", "骰局勝場", "桌遊_骰局勝場", "骰局勝場:\\s*(\\d+)");
 
         reg("📜 其他", "其他數據", "數學答題", "其他_數學答題", "數學答題數:\\s*(\\d+)");
 
@@ -147,12 +150,10 @@ public final class DailyStatsTracker {
                 isMidnightReset = false;
                 scanDelayTimer = System.currentTimeMillis() + 3000;
             }
-
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(DailyStatsTracker::onClientTick);
     }
-
 
     private static void loadConfig() {
         if (!Files.exists(CONFIG_FILE)) return;
@@ -183,7 +184,6 @@ public final class DailyStatsTracker {
 
     public static void saveConfig() {
         try {
-            // 🎯 1. 先讀取舊檔案資料，確保不會蓋掉非空欄位
             ConfigData data = new ConfigData();
             if (Files.exists(CONFIG_FILE)) {
                 try (Reader reader = Files.newBufferedReader(CONFIG_FILE)) {
@@ -192,20 +192,20 @@ public final class DailyStatsTracker {
                 } catch (Exception ignored) {}
             }
 
-            // 🎯 2. 更新一般設定欄位
             if (!currentDateStr.isEmpty()) data.date = currentDateStr;
             if (!yesterdayDateStr.isEmpty()) data.yesterdayDate = yesterdayDateStr;
             data.maxAutoSellPriceThreshold = SellBlacklistManager.getMaxAutoSellPriceThreshold();
             data.mapTitleNotificationEnabled = TreasureMapTracker.isTitleNotificationEnabled();
 
-            // 🎯 3. 安全防洗鎖：記憶體中有資料時才覆蓋 Map，空 Map 則保留硬碟舊資料
+            // 🎯 /profile 掃描數據：需要防空保護 (避免還沒掃描時覆蓋)
             if (!BASELINE_STATS.isEmpty()) data.baseline = new HashMap<>(BASELINE_STATS);
             if (!CURRENT_STATS.isEmpty()) data.current = new HashMap<>(CURRENT_STATS);
-            if (!TreasureMapTracker.TODAY_MAP_STATS.isEmpty()) data.mapStats = new HashMap<>(TreasureMapTracker.TODAY_MAP_STATS);
-
             if (!YESTERDAY_BASELINE.isEmpty()) data.yesterdayBaseline = new HashMap<>(YESTERDAY_BASELINE);
             if (!YESTERDAY_CURRENT.isEmpty()) data.yesterdayCurrent = new HashMap<>(YESTERDAY_CURRENT);
-            if (!YESTERDAY_MAP_STATS.isEmpty()) data.yesterdayMapStats = new HashMap<>(YESTERDAY_MAP_STATS);
+
+            // 🎯 藏寶圖數據：聊天訊息即時紀錄，跨日歸零時必須直接寫入 JSON 檔
+            data.mapStats = new HashMap<>(TreasureMapTracker.TODAY_MAP_STATS);
+            data.yesterdayMapStats = new HashMap<>(YESTERDAY_MAP_STATS);
 
             try (Writer writer = Files.newBufferedWriter(CONFIG_FILE)) {
                 GSON.toJson(data, writer);
