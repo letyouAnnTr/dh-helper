@@ -30,15 +30,13 @@ public final class DailyStatsTracker {
     private static boolean initialized = false;
     public static String currentDateStr = "";
     public static String yesterdayDateStr = "";
-    private static boolean tutorialCompleted = false;
     private static boolean hasScannedToday = false;
-
 
     // 今日數據
     public static final Map<String, Long> BASELINE_STATS = new HashMap<>();
     public static final Map<String, Long> CURRENT_STATS = new HashMap<>();
 
-    // 昨天數據 (僅保留前一天)
+    // 昨天數據
     public static final Map<String, Long> YESTERDAY_BASELINE = new HashMap<>();
     public static final Map<String, Long> YESTERDAY_CURRENT = new HashMap<>();
     public static final Map<String, Long> YESTERDAY_MAP_STATS = new HashMap<>();
@@ -49,8 +47,8 @@ public final class DailyStatsTracker {
     public static class ConfigData {
         String date = "";
         String yesterdayDate = "";
-        boolean tutorialCompleted = false;
         long maxAutoSellPriceThreshold = 10000;
+        boolean mapTitleNotificationEnabled = false;
 
         Map<String, Long> baseline = new HashMap<>();
         Map<String, Long> current = new HashMap<>();
@@ -69,7 +67,7 @@ public final class DailyStatsTracker {
     private static boolean pendingDailyCommand = false;
     private static boolean pendingAutoScan = false;
     private static boolean isMidnightReset = false;
-    private static boolean pendingTutorialPopup = false;
+
     private static long scanDelayTimer = 0;
     private static int scanTimeoutTicks = 0;
 
@@ -111,13 +109,11 @@ public final class DailyStatsTracker {
 
         reg("📜 其他", "其他數據", "數學答題", "其他_數學答題", "數學答題數:\\s*(\\d+)");
 
-        // 🗺️ 藏寶圖總覽
         reg("🗺️ 藏寶圖", "藏寶圖數據", "獲得總數", "藏寶圖_總數", "");
         reg("🗺️ 藏寶圖", "藏寶圖數據", "傳說總計", "藏寶圖_品質_傳說", "");
         reg("🗺️ 藏寶圖", "藏寶圖數據", "古老總計", "藏寶圖_品質_古老", "");
         reg("🗺️ 藏寶圖", "藏寶圖數據", "破舊總計", "藏寶圖_品質_破舊", "");
 
-        // 🗺️ 7 大活動 × 3 種品質精細清單
         String[] acts = {"挖土", "釣魚", "考古", "農耕", "挖礦", "狩獵", "其他"};
         String[] rars = {"破舊", "古老", "傳說"};
 
@@ -152,18 +148,11 @@ public final class DailyStatsTracker {
                 scanDelayTimer = System.currentTimeMillis() + 3000;
             }
 
-            if (!tutorialCompleted) {
-                pendingTutorialPopup = true;
-            }
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(DailyStatsTracker::onClientTick);
     }
 
-    public static void setTutorialCompleted(boolean value) {
-        tutorialCompleted = value;
-        saveConfig();
-    }
 
     private static void loadConfig() {
         if (!Files.exists(CONFIG_FILE)) return;
@@ -172,15 +161,13 @@ public final class DailyStatsTracker {
             if (data != null) {
                 currentDateStr = data.date != null ? data.date : "";
                 yesterdayDateStr = data.yesterdayDate != null ? data.yesterdayDate : "";
-                tutorialCompleted = data.tutorialCompleted;
                 SellBlacklistManager.setMaxAutoSellPriceThreshold(data.maxAutoSellPriceThreshold);
+                TreasureMapTracker.setTitleNotificationEnabled(data.mapTitleNotificationEnabled);
 
-                // 🎯 完美還原今日數據 (防重置)
                 if (data.baseline != null) BASELINE_STATS.putAll(data.baseline);
                 if (data.current != null) CURRENT_STATS.putAll(data.current);
                 if (data.mapStats != null) TreasureMapTracker.TODAY_MAP_STATS.putAll(data.mapStats);
 
-                // 🎯 讀取昨日歷史數據
                 if (data.yesterdayBaseline != null) YESTERDAY_BASELINE.putAll(data.yesterdayBaseline);
                 if (data.yesterdayCurrent != null) YESTERDAY_CURRENT.putAll(data.yesterdayCurrent);
                 if (data.yesterdayMapStats != null) YESTERDAY_MAP_STATS.putAll(data.yesterdayMapStats);
@@ -196,19 +183,29 @@ public final class DailyStatsTracker {
 
     public static void saveConfig() {
         try {
+            // 🎯 1. 先讀取舊檔案資料，確保不會蓋掉非空欄位
             ConfigData data = new ConfigData();
-            data.date = currentDateStr;
-            data.yesterdayDate = yesterdayDateStr;
-            data.tutorialCompleted = tutorialCompleted;
+            if (Files.exists(CONFIG_FILE)) {
+                try (Reader reader = Files.newBufferedReader(CONFIG_FILE)) {
+                    ConfigData loaded = GSON.fromJson(reader, ConfigData.class);
+                    if (loaded != null) data = loaded;
+                } catch (Exception ignored) {}
+            }
+
+            // 🎯 2. 更新一般設定欄位
+            if (!currentDateStr.isEmpty()) data.date = currentDateStr;
+            if (!yesterdayDateStr.isEmpty()) data.yesterdayDate = yesterdayDateStr;
             data.maxAutoSellPriceThreshold = SellBlacklistManager.getMaxAutoSellPriceThreshold();
+            data.mapTitleNotificationEnabled = TreasureMapTracker.isTitleNotificationEnabled();
 
-            data.baseline = BASELINE_STATS;
-            data.current = CURRENT_STATS;
-            data.mapStats = TreasureMapTracker.TODAY_MAP_STATS;
+            // 🎯 3. 安全防洗鎖：記憶體中有資料時才覆蓋 Map，空 Map 則保留硬碟舊資料
+            if (!BASELINE_STATS.isEmpty()) data.baseline = new HashMap<>(BASELINE_STATS);
+            if (!CURRENT_STATS.isEmpty()) data.current = new HashMap<>(CURRENT_STATS);
+            if (!TreasureMapTracker.TODAY_MAP_STATS.isEmpty()) data.mapStats = new HashMap<>(TreasureMapTracker.TODAY_MAP_STATS);
 
-            data.yesterdayBaseline = YESTERDAY_BASELINE;
-            data.yesterdayCurrent = YESTERDAY_CURRENT;
-            data.yesterdayMapStats = YESTERDAY_MAP_STATS;
+            if (!YESTERDAY_BASELINE.isEmpty()) data.yesterdayBaseline = new HashMap<>(YESTERDAY_BASELINE);
+            if (!YESTERDAY_CURRENT.isEmpty()) data.yesterdayCurrent = new HashMap<>(YESTERDAY_CURRENT);
+            if (!YESTERDAY_MAP_STATS.isEmpty()) data.yesterdayMapStats = new HashMap<>(YESTERDAY_MAP_STATS);
 
             try (Writer writer = Files.newBufferedWriter(CONFIG_FILE)) {
                 GSON.toJson(data, writer);
@@ -222,7 +219,6 @@ public final class DailyStatsTracker {
         String today = LocalDate.now().toString();
 
         if (!currentDateStr.isEmpty() && !today.equals(currentDateStr)) {
-            // 🎯 跨日：把今天的資料轉移存入「昨天」，並自動剔除更早以前的資料（只留兩天）
             yesterdayDateStr = currentDateStr;
             YESTERDAY_BASELINE.clear();
             YESTERDAY_BASELINE.putAll(BASELINE_STATS);
@@ -233,7 +229,6 @@ public final class DailyStatsTracker {
             YESTERDAY_MAP_STATS.clear();
             YESTERDAY_MAP_STATS.putAll(TreasureMapTracker.TODAY_MAP_STATS);
 
-            // 清空今日變數，準備新一天的計時
             currentDateStr = today;
             BASELINE_STATS.clear();
             CURRENT_STATS.clear();
@@ -247,7 +242,6 @@ public final class DailyStatsTracker {
         } else if (currentDateStr.isEmpty()) {
             currentDateStr = today;
             yesterdayDateStr = LocalDate.now().minusDays(1).toString();
-            saveConfig();
         } else if (!BASELINE_STATS.isEmpty()) {
             hasScannedToday = true;
         }
