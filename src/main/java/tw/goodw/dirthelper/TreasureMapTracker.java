@@ -14,7 +14,10 @@ public class TreasureMapTracker {
 
     private static final Pattern MAP_PATTERN = Pattern.compile("^\\[泥土商店\\] 你(.+?)(破舊|古老|傳說)藏寶圖！");
     public static final Map<String, Long> TODAY_MAP_STATS = new HashMap<>();
-
+    // sound
+    private static int remainingSoundCount = 0;
+    private static int soundDelayTicks = 0;
+    private static final float[] ASCENDING_PITCHES = {0.5f, 0.6f, 0.7f, 0.8f};
     // 🎯 Title 畫面通知開關 (預設關閉)
     private static boolean titleNotificationEnabled = false;
 
@@ -25,7 +28,23 @@ public class TreasureMapTracker {
     public static void setTitleNotificationEnabled(boolean enabled) {
         titleNotificationEnabled = enabled;
     }
-
+    public static void tick() {
+        if (remainingSoundCount > 0) {
+            if (soundDelayTicks <= 0) {
+                MinecraftClient client = MinecraftClient.getInstance();
+                if (client.player != null) {
+                    // 計算當前音高索引 (0 到 3)
+                    int index = 4 - remainingSoundCount;
+                    float pitch = ASCENDING_PITCHES[index];
+                    client.player.playSound(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), 1.0f, pitch);
+                }
+                remainingSoundCount--;
+                soundDelayTicks = 2; // 間隔 2 Ticks (0.1秒)
+            } else {
+                soundDelayTicks--;
+            }
+        }
+    }
     public static void onChatMessage(String rawMessage) {
         if (rawMessage == null) return;
 
@@ -70,9 +89,10 @@ public class TreasureMapTracker {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.world == null) return;
 
-        // 🎵 播放升級音效：傳說為 Pitch 0.0f，破舊/古老為 Pitch 1.0f
-        float pitch = "傳說".equals(rarity) ? 0.0f : 1.0f;
-        client.player.playSound(SoundEvents.ENTITY_PLAYER_LEVELUP, 1.0f, pitch);
+        if (!"傳說".equals(rarity)) {
+            remainingSoundCount = 4;
+            soundDelayTicks = 0; // 立即響第一聲
+        }
 
         // 🎯 只有在開關開啟時才顯示畫面中央 Title 通知
         if (titleNotificationEnabled) {
