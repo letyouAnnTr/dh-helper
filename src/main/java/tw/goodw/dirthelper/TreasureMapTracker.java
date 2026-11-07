@@ -36,7 +36,7 @@ public class TreasureMapTracker {
                     // 計算當前音高索引 (0 到 3)
                     int index = 4 - remainingSoundCount;
                     float pitch = ASCENDING_PITCHES[index];
-                    client.player.playSound(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), 1.0f, pitch);
+                    client.player.playSound(SoundEvents.BLOCK_NOTE_BLOCK_BIT.value(), 1.0f, pitch);
                 }
                 remainingSoundCount--;
                 soundDelayTicks = 2; // 間隔 2 Ticks (0.1秒)
