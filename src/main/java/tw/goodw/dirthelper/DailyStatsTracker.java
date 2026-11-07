@@ -183,7 +183,6 @@ public final class DailyStatsTracker {
 
     public static void saveConfig() {
         try {
-            // 🎯 1. 先讀取舊檔案資料，確保不會蓋掉非空欄位
             ConfigData data = new ConfigData();
             if (Files.exists(CONFIG_FILE)) {
                 try (Reader reader = Files.newBufferedReader(CONFIG_FILE)) {
@@ -192,20 +191,20 @@ public final class DailyStatsTracker {
                 } catch (Exception ignored) {}
             }
 
-            // 🎯 2. 更新一般設定欄位
             if (!currentDateStr.isEmpty()) data.date = currentDateStr;
             if (!yesterdayDateStr.isEmpty()) data.yesterdayDate = yesterdayDateStr;
             data.maxAutoSellPriceThreshold = SellBlacklistManager.getMaxAutoSellPriceThreshold();
             data.mapTitleNotificationEnabled = TreasureMapTracker.isTitleNotificationEnabled();
 
-            // 🎯 3. 安全防洗鎖：記憶體中有資料時才覆蓋 Map，空 Map 則保留硬碟舊資料
+            // 🎯 /profile 掃描數據：需要防空保護 (避免還沒掃描時覆蓋)
             if (!BASELINE_STATS.isEmpty()) data.baseline = new HashMap<>(BASELINE_STATS);
             if (!CURRENT_STATS.isEmpty()) data.current = new HashMap<>(CURRENT_STATS);
-            if (!TreasureMapTracker.TODAY_MAP_STATS.isEmpty()) data.mapStats = new HashMap<>(TreasureMapTracker.TODAY_MAP_STATS);
-
             if (!YESTERDAY_BASELINE.isEmpty()) data.yesterdayBaseline = new HashMap<>(YESTERDAY_BASELINE);
             if (!YESTERDAY_CURRENT.isEmpty()) data.yesterdayCurrent = new HashMap<>(YESTERDAY_CURRENT);
-            if (!YESTERDAY_MAP_STATS.isEmpty()) data.yesterdayMapStats = new HashMap<>(YESTERDAY_MAP_STATS);
+
+            // 🎯 藏寶圖數據：聊天訊息即時紀錄，跨日歸零時必須直接寫入 JSON 檔
+            data.mapStats = new HashMap<>(TreasureMapTracker.TODAY_MAP_STATS);
+            data.yesterdayMapStats = new HashMap<>(YESTERDAY_MAP_STATS);
 
             try (Writer writer = Files.newBufferedWriter(CONFIG_FILE)) {
                 GSON.toJson(data, writer);
