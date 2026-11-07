@@ -24,7 +24,8 @@ public final class AutoSellManager {
     private static boolean enabled = false;
     private static KeyBinding toggleKey;
     private static KeyBinding guiKey;
-    private static final Pattern FULL_INV_PATTERN = Pattern.compile("背包已滿");
+
+    private static final Pattern FULL_INV_PATTERN = Pattern.compile("(背包.*(滿|空間不足|無法)|空間不足)");
     private static final Pattern SELL_PRICE_PATTERN = Pattern.compile("可售:\\s*\\$?([\\d,]+)");
 
     private static long lastSellTime = 0;
@@ -33,6 +34,9 @@ public final class AutoSellManager {
     private static final boolean AUTO_DISABLE_ON_UNEQUIP = true;
     private static final long GRACE_PERIOD_MS = 3_000;
     private static long unequippedStartTime = 0;
+
+    // 🎯 浮標狀態鎖 (記錄上一 Tick 浮標是否存在)
+    private static boolean wasBobberActive = false;
 
     private AutoSellManager() {}
 
@@ -76,7 +80,7 @@ public final class AutoSellManager {
                     player.sendMessage(Text.literal("✦ 自動出售 (/sell)：").formatted(Formatting.AQUA, Formatting.BOLD)
                             .append(Text.literal("已開啟").formatted(Formatting.GREEN, Formatting.BOLD)), true);
                 } else {
-                    player.sendMessage(Text.literal("✦ 無法開啟自動出售：請先手持工具（鋤頭/鎬子/鏟子/釣竿）！").formatted(Formatting.RED, Formatting.BOLD), true);
+                    player.sendMessage(Text.literal("✦ 無法開啟自動出售：請先手持工具（主手：鋤頭/鎬子/鏟子/釣竿）！").formatted(Formatting.RED, Formatting.BOLD), true);
                 }
             } else {
                 enabled = false;
@@ -105,15 +109,36 @@ public final class AutoSellManager {
                 }
             }
         }
+
+        // 🎯 精準釣魚邏輯：偵測浮標「拉竿收回 (Retract)」瞬間
+        if (enabled && player.getMainHandStack().isOf(Items.FISHING_ROD)) {
+            boolean isBobberActive = (player.fishHook != null && !player.fishHook.isRemoved());
+
+            // 當浮標從「存在 (true)」變成「收回/消失 (false)」的瞬間
+            if (wasBobberActive && !isBobberActive) {
+                // 檢查收竿當下身上背包是否 100% 全滿 (無任何空格)
+                if (player.getInventory().getEmptySlot() == -1) {
+                    if (now - lastSellTime >= COOLDOWN_MS) {
+                        lastSellTime = now;
+                        SellBlacklistManager.executeProtectedSell(client);
+                    }
+                }
+            }
+            wasBobberActive = isBobberActive;
+        } else {
+            wasBobberActive = false;
+        }
     }
 
     private static void onMessage(Text message) {
         if (!enabled || message == null) return;
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null) return;
+        ClientPlayerEntity player = client.player;
+        if (player == null) return;
 
         String raw = message.getString().replaceAll("§.", "").trim();
 
+        // 挖礦、採集時若系統提示「背包已滿」發送 /sell
         if (FULL_INV_PATTERN.matcher(raw).find()) {
             long now = System.currentTimeMillis();
             if (now - lastSellTime >= COOLDOWN_MS) {
@@ -124,7 +149,7 @@ public final class AutoSellManager {
     }
 
     /**
-     * 判定主手是否手持工作工具 (鋤頭、鎬子、鏟子、釣魚竿)
+     * 判定主手是否手持工作工具 (僅主手)
      */
     private static boolean isHoldingTool(ClientPlayerEntity player) {
         ItemStack mainHand = player.getMainHandStack();

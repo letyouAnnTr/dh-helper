@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "dirt_helper",
-  "version": "1.1.108",
+  "version": "1.1.113",
   "name": "DirtHelper",
   "description": "Client-side tools for mining timers, auction prices, daily activity, and server chat events.",
   "environment": "client",

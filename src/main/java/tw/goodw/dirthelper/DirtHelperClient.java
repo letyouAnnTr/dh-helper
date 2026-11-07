@@ -118,6 +118,20 @@ public final class DirtHelperClient implements ClientModInitializer {
                                     context.getSource().sendFeedback(Text.literal("計時顯示已隱藏，背景仍持續計時"));
                                     return 1;
                                 })))
+                        .then(ClientCommandManager.literal("map")
+                                .then(ClientCommandManager.literal("title")
+                                        .then(ClientCommandManager.literal("on").executes(context -> {
+                                            TreasureMapTracker.setTitleNotificationEnabled(true);
+                                            DailyStatsTracker.saveConfig();
+                                            context.getSource().sendFeedback(Text.literal("✦ 藏寶圖畫面 Title 通知：已開啟"));
+                                            return 1;
+                                        }))
+                                        .then(ClientCommandManager.literal("off").executes(context -> {
+                                            TreasureMapTracker.setTitleNotificationEnabled(false);
+                                            DailyStatsTracker.saveConfig();
+                                            context.getSource().sendFeedback(Text.literal("✦ 藏寶圖畫面 Title 通知：已關閉"));
+                                            return 1;
+                                        }))))
                         .then(ClientCommandManager.literal("preview").executes(context -> {
                             previewUntil = System.currentTimeMillis() + 5_000;
                             context.getSource().sendFeedback(Text.literal("計時器預覽顯示 5 秒"));

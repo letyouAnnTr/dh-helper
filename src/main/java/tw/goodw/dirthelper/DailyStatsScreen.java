@@ -28,6 +28,10 @@ public class DailyStatsScreen extends Screen {
     private int panelX;
     private int panelY;
 
+    // 🎯 日期切換與按鈕元件
+    private boolean isViewingToday = true;
+    private ButtonWidget yesterdayBtn;
+    private ButtonWidget todayBtn;
     private ButtonWidget prevBtn;
     private ButtonWidget nextBtn;
 
@@ -38,14 +42,28 @@ public class DailyStatsScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-        buildSeriesData();
 
         this.panelX = (this.width - this.panelWidth) / 2;
         this.panelY = (this.height - this.panelHeight) / 2;
 
-        this.maxPages = (int) Math.ceil((double) seriesList.size() / SERIES_PER_PAGE);
-        if (this.maxPages < 1) this.maxPages = 1;
+        int topBtnY = panelY + 6;
 
+        // 🎯 頂部日期切換按鈕
+        this.yesterdayBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("◄ 昨天"), btn -> {
+            if (isViewingToday) {
+                isViewingToday = false;
+                buildSeriesData();
+            }
+        }).dimensions(panelX + 10, topBtnY, 60, 16).build());
+
+        this.todayBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("今天 ►"), btn -> {
+            if (!isViewingToday) {
+                isViewingToday = true;
+                buildSeriesData();
+            }
+        }).dimensions(panelX + panelWidth - 70, topBtnY, 60, 16).build());
+
+        // 底部導覽按鈕
         int buttonY = panelY + panelHeight - 26;
 
         this.prevBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("◄ 上一頁"), btn -> {
@@ -66,16 +84,23 @@ public class DailyStatsScreen extends Screen {
                 .dimensions(panelX + (panelWidth - 80) / 2, buttonY, 80, 20)
                 .build());
 
-        updateButtonStates();
+        buildSeriesData();
     }
 
     private void updateButtonStates() {
         if (prevBtn != null) prevBtn.active = (currentPage > 0);
         if (nextBtn != null) nextBtn.active = (currentPage < maxPages - 1);
+        if (yesterdayBtn != null) yesterdayBtn.active = isViewingToday;
+        if (todayBtn != null) todayBtn.active = !isViewingToday;
     }
 
     private void buildSeriesData() {
         seriesList.clear();
+
+        // 🎯 依目前選取的檢視模式切換數據來源 (今天 vs 昨天)
+        Map<String, Long> currMap = isViewingToday ? DailyStatsTracker.CURRENT_STATS : DailyStatsTracker.YESTERDAY_CURRENT;
+        Map<String, Long> baseMap = isViewingToday ? DailyStatsTracker.BASELINE_STATS : DailyStatsTracker.YESTERDAY_BASELINE;
+        Map<String, Long> mapStats = isViewingToday ? TreasureMapTracker.TODAY_MAP_STATS : DailyStatsTracker.YESTERDAY_MAP_STATS;
 
         Map<String, List<DailyStatsTracker.StatMeta>> grouped = new LinkedHashMap<>();
         for (DailyStatsTracker.StatMeta meta : DailyStatsTracker.METAS) {
@@ -88,8 +113,18 @@ public class DailyStatsScreen extends Screen {
 
             List<StatItem> statItems = new ArrayList<>();
             for (DailyStatsTracker.StatMeta meta : metas) {
-                long current = DailyStatsTracker.CURRENT_STATS.getOrDefault(meta.key(), 0L);
-                long base = DailyStatsTracker.BASELINE_STATS.getOrDefault(meta.key(), 0L);
+                long current = currMap.getOrDefault(meta.key(), 0L);
+
+                // 藏寶圖數據相容抓取
+                if (current == 0L && mapStats != null) {
+                    current = mapStats.getOrDefault(meta.key(), 0L);
+                    if (current == 0L) {
+                        String shortKey = meta.key().replace("藏寶圖_詳細_", "").replace("藏寶圖_品質_", "");
+                        current = mapStats.getOrDefault(shortKey, 0L);
+                    }
+                }
+
+                long base = baseMap.getOrDefault(meta.key(), 0L);
                 long diff = Math.max(0, current - base);
                 statItems.add(new StatItem(meta.displayName(), base, current, diff));
             }
@@ -97,6 +132,12 @@ public class DailyStatsScreen extends Screen {
             Item icon = getIconForCategory(category);
             seriesList.add(new CategorySeries(category, icon, statItems));
         }
+
+        this.maxPages = (int) Math.ceil((double) seriesList.size() / SERIES_PER_PAGE);
+        if (this.maxPages < 1) this.maxPages = 1;
+        if (currentPage >= maxPages) currentPage = maxPages - 1;
+
+        updateButtonStates();
     }
 
     private Item getIconForCategory(String category) {
@@ -125,8 +166,17 @@ public class DailyStatsScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
 
+        // 🎯 動態日期標題顯示
+        String dateStr = isViewingToday ? DailyStatsTracker.currentDateStr : DailyStatsTracker.yesterdayDateStr;
+        if (dateStr == null || dateStr.isEmpty()) {
+            dateStr = isViewingToday ? java.time.LocalDate.now().toString() : java.time.LocalDate.now().minusDays(1).toString();
+        }
+
+        String titleText = (isViewingToday ? "📊 今日數據戰報 (" : "📊 昨日數據戰報 (") + dateStr + ")";
+        Formatting titleColor = isViewingToday ? Formatting.GOLD : Formatting.AQUA;
+
         context.drawCenteredTextWithShadow(this.textRenderer,
-                Text.literal("📊 今日數據戰報 (" + DailyStatsTracker.currentDateStr + ")").formatted(Formatting.GOLD, Formatting.BOLD),
+                Text.literal(titleText).formatted(titleColor, Formatting.BOLD),
                 panelX + panelWidth / 2, panelY + 8, 0xFFFFFFFF);
 
         String pageStr = String.format("頁碼: %d / %d", currentPage + 1, maxPages);
@@ -158,13 +208,13 @@ public class DailyStatsScreen extends Screen {
             boolean isTreasureMap = series.seriesName().contains("藏寶圖");
 
             if (isTreasureMap) {
-                // 🎯 藏寶圖專用：活動一行橫排精緻渲染
+                // 🎯 藏寶圖專用：橫排精緻渲染
                 Map<String, Long> mapValues = new HashMap<>();
                 for (StatItem item : series.items()) {
                     mapValues.put(item.displayName(), item.current());
                 }
 
-                int totalRows = 3 + 7; // 頂部2行 + 標題1行 + 7個活動
+                int totalRows = 3 + 7;
                 int visibleHeight = 72;
                 int rowHeight = 14;
                 int totalContentHeight = totalRows * rowHeight;
@@ -183,7 +233,7 @@ public class DailyStatsScreen extends Screen {
                     context.drawTextWithShadow(this.textRenderer, String.format("%,d", total), cardX + 62, r0Y, 0xFFFFAA00);
                 }
 
-                // Row 1: 全區品質總計 (破舊 / 古老 / 傳說)
+                // Row 1: 品質總計 (破舊 / 古老 / 傳說)
                 int r1Y = (int) (contentY + 1 * rowHeight - scroll);
                 if (r1Y + 12 >= contentY && r1Y <= cardY + cardHeight - 4) {
                     long p = mapValues.getOrDefault("破舊總計", 0L);
@@ -216,18 +266,14 @@ public class DailyStatsScreen extends Screen {
                         long g = mapValues.getOrDefault(act + "-古老", 0L);
                         long c = mapValues.getOrDefault(act + "-傳說", 0L);
 
-                        // 活動標籤
                         context.drawTextWithShadow(this.textRenderer, act, cardX + 6, actY, 0xFFDDDDDD);
 
-                        // 破舊 (黃)
                         context.drawTextWithShadow(this.textRenderer, "破:", cardX + 38, actY, 0xFFAAAAAA);
                         context.drawTextWithShadow(this.textRenderer, String.valueOf(p), cardX + 52, actY, 0xFFFFFF55);
 
-                        // 古老 (紫)
                         context.drawTextWithShadow(this.textRenderer, "古:", cardX + 80, actY, 0xFFAAAAAA);
                         context.drawTextWithShadow(this.textRenderer, String.valueOf(g), cardX + 94, actY, 0xFFFF55FF);
 
-                        // 傳說 (金)
                         context.drawTextWithShadow(this.textRenderer, "傳:", cardX + 122, actY, 0xFFAAAAAA);
                         context.drawTextWithShadow(this.textRenderer, String.valueOf(c), cardX + 136, actY, 0xFFFFAA00);
                     }
@@ -248,7 +294,7 @@ public class DailyStatsScreen extends Screen {
                     context.fill(barX, thumbY, barX + 2, thumbY + thumbHeight, 0xFFFFAA00);
                 }
             } else {
-                // 🎯 一般數據卡片：傳統標準雙欄渲染
+                // 🎯 一般數據卡片：雙欄渲染
                 List<StatItem> items = series.items();
                 int totalRows = (items.size() + 1) / 2;
                 int visibleHeight = 72;
