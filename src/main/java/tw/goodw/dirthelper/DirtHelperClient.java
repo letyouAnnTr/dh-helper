@@ -98,6 +98,20 @@ public final class DirtHelperClient implements ClientModInitializer {
                             DailyStatsTracker.showToday(MinecraftClient.getInstance());
                             return 1;
                         }))
+                        .then(ClientCommandManager.literal("map")
+                                .then(ClientCommandManager.literal("title")
+                                        .then(ClientCommandManager.literal("on").executes(context -> {
+                                            TreasureMapTracker.setTitleNotificationEnabled(true);
+                                            DailyStatsTracker.saveConfig();
+                                            context.getSource().sendFeedback(Text.literal("✦ 藏寶圖畫面 Title 通知：已開啟"));
+                                            return 1;
+                                        }))
+                                        .then(ClientCommandManager.literal("off").executes(context -> {
+                                            TreasureMapTracker.setTitleNotificationEnabled(false);
+                                            DailyStatsTracker.saveConfig();
+                                            context.getSource().sendFeedback(Text.literal("✦ 藏寶圖畫面 Title 通知：已關閉"));
+                                            return 1;
+                                        }))))
         ));
     }
 
