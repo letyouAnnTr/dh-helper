@@ -72,7 +72,10 @@ public final class DirtHelperClient implements ClientModInitializer {
             if (message != null) TreasureMapTracker.onChatMessage(message.getString());
         });
 
-        ClientTickEvents.END_CLIENT_TICK.register(DirtHelperClient::tickReminders);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            DirtHelperClient.tickReminders(client);
+            TreasureMapTracker.tick(); // 🎯 新增此行以支援「燈燈燈燈」音效排程
+        });
         HudRenderCallback.EVENT.register(DirtHelperClient::render);
 
         // ⛏️ 手持鎬子按右鍵切換礦物重生提醒 (支援基岩與未採掘礦石)

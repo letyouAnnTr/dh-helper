@@ -18,12 +18,35 @@ public class TreasureMapTracker {
     // 🎯 Title 畫面通知開關 (預設關閉)
     private static boolean titleNotificationEnabled = false;
 
+    // 🎵 階梯升音「燈燈燈燈」音效陣列 (0.5 -> 0.6 -> 0.7 -> 0.8)
+    private static int remainingSoundCount = 0;
+    private static int soundDelayTicks = 0;
+    private static final float[] ASCENDING_PITCHES = {0.5f, 0.6f, 0.7f, 0.8f};
+
     public static boolean isTitleNotificationEnabled() {
         return titleNotificationEnabled;
     }
 
     public static void setTitleNotificationEnabled(boolean enabled) {
         titleNotificationEnabled = enabled;
+    }
+
+    // 🎯 每 Tick 呼叫一次，順序播放 Pitch 0.5 -> 0.6 -> 0.7 -> 0.8 (僅破舊與古老)
+    public static void tick() {
+        if (remainingSoundCount > 0) {
+            if (soundDelayTicks <= 0) {
+                MinecraftClient client = MinecraftClient.getInstance();
+                if (client.player != null) {
+                    int index = 4 - remainingSoundCount;
+                    float pitch = ASCENDING_PITCHES[index];
+                    client.player.playSound(SoundEvents.BLOCK_NOTE_BLOCK_BIT.value(), 1.0f, pitch);
+                }
+                remainingSoundCount--;
+                soundDelayTicks = 2; // 間隔 2 Ticks (0.1秒)
+            } else {
+                soundDelayTicks--;
+            }
+        }
     }
 
     public static void onChatMessage(String rawMessage) {
@@ -43,7 +66,7 @@ public class TreasureMapTracker {
             addStat("藏寶圖_品質_" + rarity);
             addStat("藏寶圖_來源_" + category);
 
-            // 2. 精細紀錄：活動 + 品質 (例如: 藏寶圖_詳細_挖土_傳說)
+            // 2. 精細紀錄
             addStat("藏寶圖_詳細_" + category + "_" + rarity);
 
             triggerEffects(category, rarity);
@@ -66,15 +89,17 @@ public class TreasureMapTracker {
         return "其他";
     }
 
-    private static void triggerEffects(String category, String rarity) {
+    public static void triggerEffects(String category, String rarity) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.world == null) return;
 
-        // 🎵 播放升級音效：傳說為 Pitch 0.0f，破舊/古老為 Pitch 1.0f
-        float pitch = "傳說".equals(rarity) ? 0.0f : 1.0f;
-        client.player.playSound(SoundEvents.ENTITY_PLAYER_LEVELUP, 1.0f, pitch);
+        // 🎯 音效處理：僅破舊 & 古老觸發 0.5 -> 0.6 -> 0.7 -> 0.8 階梯音效；傳說完全靜音
+        if (!"傳說".equals(rarity)) {
+            remainingSoundCount = 4;
+            soundDelayTicks = 0; // 立即響第一聲 (Pitch 0.5)
+        }
 
-        // 🎯 只有在開關開啟時才顯示畫面中央 Title 通知
+        // 🎯 畫面中央 Title 通知 (若開啟則顯示)
         if (titleNotificationEnabled) {
             Formatting rarityColor = switch (rarity) {
                 case "傳說" -> Formatting.GOLD;
