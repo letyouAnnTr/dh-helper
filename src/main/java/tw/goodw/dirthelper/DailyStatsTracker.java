@@ -32,8 +32,12 @@ public final class DailyStatsTracker {
     public static String currentDateStr = "";
     public static String yesterdayDateStr = "";
     private static boolean hasScannedToday = false;
-    private static boolean dungeonBlocked = false; // 🎯 標記在地牢中被伺服器限制指令
-    private static String lastWorldRegistryKey = ""; // 🎯 記錄上一次的世界維度 ID
+    private static boolean dungeonBlocked = false; // 標記在地牢中被伺服器限制指令
+    private static boolean pendingEvacScan = false; // 標記「收到撤離訊息，等待回到重生市」
+    private static String lastWorldRegistryKey = ""; // 記錄上一次的世界維度 ID
+
+    // 地牢撤離聊天訊息正則：[泥土商店] 第 X 層撤離，Y 件 +Z$
+    private static final Pattern DUNGEON_EVAC_PATTERN = Pattern.compile("\\[泥土商店\\] 第 (\\d+) 層撤離，(\\d+) 件 \\+([\\d,]+)\\$");
 
     // 今日數據
     public static final Map<String, Long> BASELINE_STATS = new HashMap<>();
@@ -156,12 +160,47 @@ public final class DailyStatsTracker {
             }
         });
 
-        // 🎯 監聽聊天訊息：地牢限制發送指令時自動標記並暫停自動掃描
+        // 🎯 監聽伺服器聊天訊息
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-            String text = message.getString();
+            String text = message.getString().replaceAll("§.", "").trim();
+
+            // 1. 檢測是否在地牢中限制指令
             if (text.contains("地牢") && text.contains("無法使用指令")) {
                 dungeonBlocked = true;
                 pendingAutoScan = false;
+            }
+
+            // 2. 檢測地牢撤離結算訊息：[泥土商店] 第 X 層撤離，Y 件 +Z$
+            Matcher evacMatcher = DUNGEON_EVAC_PATTERN.matcher(text);
+            if (evacMatcher.find()) {
+                try {
+                    long evacuatedFloor = Long.parseLong(evacMatcher.group(1));
+                    long itemAmount = Long.parseLong(evacMatcher.group(2));
+
+                    // 即時累加數值至 CURRENT_STATS
+                    if (BASELINE_STATS.containsKey("地牢_遺物")) {
+                        CURRENT_STATS.put("地牢_遺物", CURRENT_STATS.getOrDefault("地牢_遺物", BASELINE_STATS.get("地牢_遺物")) + itemAmount);
+                    }
+                    if (BASELINE_STATS.containsKey("地牢_撤離")) {
+                        CURRENT_STATS.put("地牢_撤離", CURRENT_STATS.getOrDefault("地牢_撤離", BASELINE_STATS.get("地牢_撤離")) + evacuatedFloor);
+                    }
+
+                    // 標記已撤離，等待回傳至「重生市」訊息觸發補掃描
+                    pendingEvacScan = true;
+                    saveConfig();
+                } catch (Exception ignored) {}
+            }
+
+            // 3. 🎯 關鍵判定：收到回到安全區/大廳訊息 "[泥土商店] 你現在位於 重生市" (或類似地點告示)
+            if (text.contains("泥土商店") && text.contains("你現在位於")) {
+                dungeonBlocked = false; // 確定已安全離開地牢
+
+                // 如果「今天尚未掃過起點」或「剛才完成地牢撤離」，預約 4 秒後自動執行 /profile
+                if ((BASELINE_STATS.isEmpty() && !hasScannedToday) || pendingEvacScan) {
+                    pendingEvacScan = false;
+                    pendingAutoScan = true;
+                    scanDelayTimer = System.currentTimeMillis() + 4000; // 延遲 4 秒確保伺服器區域狀態完全穩定
+                }
             }
         });
 
@@ -210,7 +249,6 @@ public final class DailyStatsTracker {
             data.maxAutoSellPriceThreshold = SellBlacklistManager.getMaxAutoSellPriceThreshold();
             data.mapTitleNotificationEnabled = TreasureMapTracker.isTitleNotificationEnabled();
 
-            // 🎯 完全同步記憶體狀態（支援跨日清空寫入 JSON）
             data.baseline = new HashMap<>(BASELINE_STATS);
             data.current = new HashMap<>(CURRENT_STATS);
             data.yesterdayBaseline = new HashMap<>(YESTERDAY_BASELINE);
@@ -247,6 +285,7 @@ public final class DailyStatsTracker {
             TreasureMapTracker.TODAY_MAP_STATS.clear();
             hasScannedToday = false;
             dungeonBlocked = false;
+            pendingEvacScan = false;
 
             pendingAutoScan = true;
             isMidnightReset = true;
@@ -263,17 +302,12 @@ public final class DailyStatsTracker {
     private static void onClientTick(MinecraftClient client) {
         checkDateReset();
 
-        // 🎯 世界/維度切換檢測：離開地牢或切換分流時重置限制並補發掃描
+        // 世界/維度切換檢測：備用切換維度檢測，維度變動時重置地牢限制
         if (client.world != null) {
             String currentWorld = client.world.getRegistryKey().getValue().toString();
             if (!currentWorld.equals(lastWorldRegistryKey)) {
                 lastWorldRegistryKey = currentWorld;
                 dungeonBlocked = false;
-
-                if (BASELINE_STATS.isEmpty() && !hasScannedToday) {
-                    pendingAutoScan = true;
-                    scanDelayTimer = System.currentTimeMillis() + 3000;
-                }
             }
         }
 
@@ -292,7 +326,6 @@ public final class DailyStatsTracker {
             Text titleText = screen.getTitle();
             String cleanTitle = titleText != null ? titleText.getString().replaceAll("§.", "").trim() : "";
 
-            // 🎯 嚴格標題雙重驗證
             if (client.player != null) {
                 String myName = client.player.getNameForScoreboard();
                 if (!myName.isEmpty() && cleanTitle.contains(myName) && cleanTitle.contains("個人資料")) {
@@ -377,8 +410,6 @@ public final class DailyStatsTracker {
                 if (matcher.find()) {
                     long val = Long.parseLong(matcher.group(1));
                     CURRENT_STATS.put(key, val);
-
-                    // 🎯 Key 級別獨立鎖定
                     BASELINE_STATS.putIfAbsent(key, val);
                     found = true;
                 }
@@ -393,7 +424,7 @@ public final class DailyStatsTracker {
         if (client.getNetworkHandler() != null) {
             pendingDailyCommand = true;
             scanTimeoutTicks = 0;
-            dungeonBlocked = false; // 手動開啟時解除地牢限制標記
+            dungeonBlocked = false;
             String playerName = client.player.getNameForScoreboard();
             client.getNetworkHandler().sendChatCommand("profile " + playerName);
         }
