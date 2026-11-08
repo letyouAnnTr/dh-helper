@@ -33,7 +33,7 @@ public final class DailyStatsTracker {
     public static String yesterdayDateStr = "";
     private static boolean hasScannedToday = false;
     private static boolean dungeonBlocked = false; // 標記在地牢中被伺服器限制指令
-    private static boolean pendingEvacScan = false; // 🎯 標記「收到撤離訊息，等待切換維度回到大廳」
+    private static boolean pendingEvacScan = false; // 標記「收到撤離訊息，等待回到重生市」
     private static String lastWorldRegistryKey = ""; // 記錄上一次的世界維度 ID
 
     // 地牢撤離聊天訊息正則：[泥土商店] 第 X 層撤離，Y 件 +Z$
@@ -170,7 +170,7 @@ public final class DailyStatsTracker {
                 pendingAutoScan = false;
             }
 
-            // 2. 🎯 檢測地牢撤離結算訊息：[泥土商店] 第 X 層撤離，Y 件 +Z$
+            // 2. 檢測地牢撤離結算訊息：[泥土商店] 第 X 層撤離，Y 件 +Z$
             Matcher evacMatcher = DUNGEON_EVAC_PATTERN.matcher(text);
             if (evacMatcher.find()) {
                 try {
@@ -185,10 +185,22 @@ public final class DailyStatsTracker {
                         CURRENT_STATS.put("地牢_撤離", CURRENT_STATS.getOrDefault("地牢_撤離", BASELINE_STATS.get("地牢_撤離")) + evacuatedFloor);
                     }
 
-                    // 🎯 只標記 pendingEvacScan = true，絕不在當下地牢環境內直接發送 /profile
+                    // 標記已撤離，等待回傳至「重生市」訊息觸發補掃描
                     pendingEvacScan = true;
                     saveConfig();
                 } catch (Exception ignored) {}
+            }
+
+            // 3. 🎯 關鍵判定：收到回到安全區/大廳訊息 "[泥土商店] 你現在位於 重生市" (或類似地點告示)
+            if (text.contains("泥土商店") && text.contains("你現在位於")) {
+                dungeonBlocked = false; // 確定已安全離開地牢
+
+                // 如果「今天尚未掃過起點」或「剛才完成地牢撤離」，預約 4 秒後自動執行 /profile
+                if ((BASELINE_STATS.isEmpty() && !hasScannedToday) || pendingEvacScan) {
+                    pendingEvacScan = false;
+                    pendingAutoScan = true;
+                    scanDelayTimer = System.currentTimeMillis() + 4000; // 延遲 4 秒確保伺服器區域狀態完全穩定
+                }
             }
         });
 
@@ -290,19 +302,12 @@ public final class DailyStatsTracker {
     private static void onClientTick(MinecraftClient client) {
         checkDateReset();
 
-        // 🎯 核心修復：當玩家真正傳送離開地牢（維度 ID 改變）並載入大廳完成時，才觸發補掃描！
+        // 世界/維度切換檢測：備用切換維度檢測，維度變動時重置地牢限制
         if (client.world != null) {
             String currentWorld = client.world.getRegistryKey().getValue().toString();
             if (!currentWorld.equals(lastWorldRegistryKey)) {
                 lastWorldRegistryKey = currentWorld;
-                dungeonBlocked = false; // 解除地牢封鎖
-
-                // 如果「今日尚未掃描起點」或是「剛完成地牢撤離且傳送回大廳」，預約 3 秒後自動發送 /profile
-                if ((BASELINE_STATS.isEmpty() && !hasScannedToday) || pendingEvacScan) {
-                    pendingEvacScan = false; // 消耗撤離掃描預約
-                    pendingAutoScan = true;
-                    scanDelayTimer = System.currentTimeMillis() + 3000;
-                }
+                dungeonBlocked = false;
             }
         }
 
