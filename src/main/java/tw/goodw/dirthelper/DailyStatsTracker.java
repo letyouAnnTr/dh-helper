@@ -3,6 +3,7 @@ package tw.goodw.dirthelper;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 
@@ -31,6 +32,8 @@ public final class DailyStatsTracker {
     public static String currentDateStr = "";
     public static String yesterdayDateStr = "";
     private static boolean hasScannedToday = false;
+    private static boolean dungeonBlocked = false; // 🎯 標記在地牢中被伺服器限制指令
+    private static String lastWorldRegistryKey = ""; // 🎯 記錄上一次的世界維度 ID
 
     // 今日數據
     public static final Map<String, Long> BASELINE_STATS = new HashMap<>();
@@ -148,7 +151,17 @@ public final class DailyStatsTracker {
             if (BASELINE_STATS.isEmpty() && !hasScannedToday) {
                 pendingAutoScan = true;
                 isMidnightReset = false;
+                dungeonBlocked = false;
                 scanDelayTimer = System.currentTimeMillis() + 3000;
+            }
+        });
+
+        // 🎯 監聽聊天訊息：地牢限制發送指令時自動標記並暫停自動掃描
+        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+            String text = message.getString();
+            if (text.contains("地牢") && text.contains("無法使用指令")) {
+                dungeonBlocked = true;
+                pendingAutoScan = false;
             }
         });
 
@@ -197,7 +210,7 @@ public final class DailyStatsTracker {
             data.maxAutoSellPriceThreshold = SellBlacklistManager.getMaxAutoSellPriceThreshold();
             data.mapTitleNotificationEnabled = TreasureMapTracker.isTitleNotificationEnabled();
 
-            // 🎯 完全同步目前記憶體狀態（支援跨日清空寫入）
+            // 🎯 完全同步記憶體狀態（支援跨日清空寫入 JSON）
             data.baseline = new HashMap<>(BASELINE_STATS);
             data.current = new HashMap<>(CURRENT_STATS);
             data.yesterdayBaseline = new HashMap<>(YESTERDAY_BASELINE);
@@ -233,6 +246,7 @@ public final class DailyStatsTracker {
             CURRENT_STATS.clear();
             TreasureMapTracker.TODAY_MAP_STATS.clear();
             hasScannedToday = false;
+            dungeonBlocked = false;
 
             pendingAutoScan = true;
             isMidnightReset = true;
@@ -249,7 +263,22 @@ public final class DailyStatsTracker {
     private static void onClientTick(MinecraftClient client) {
         checkDateReset();
 
-        if (pendingAutoScan && System.currentTimeMillis() >= scanDelayTimer) {
+        // 🎯 世界/維度切換檢測：離開地牢或切換分流時重置限制並補發掃描
+        if (client.world != null) {
+            String currentWorld = client.world.getRegistryKey().getValue().toString();
+            if (!currentWorld.equals(lastWorldRegistryKey)) {
+                lastWorldRegistryKey = currentWorld;
+                dungeonBlocked = false;
+
+                if (BASELINE_STATS.isEmpty() && !hasScannedToday) {
+                    pendingAutoScan = true;
+                    scanDelayTimer = System.currentTimeMillis() + 3000;
+                }
+            }
+        }
+
+        // 發送自動掃描指令 (僅在未在地牢中被封鎖時執行)
+        if (pendingAutoScan && !dungeonBlocked && System.currentTimeMillis() >= scanDelayTimer) {
             if (client.currentScreen == null) {
                 pendingAutoScan = false;
                 if (client.getNetworkHandler() != null && client.player != null) {
@@ -263,7 +292,7 @@ public final class DailyStatsTracker {
             Text titleText = screen.getTitle();
             String cleanTitle = titleText != null ? titleText.getString().replaceAll("§.", "").trim() : "";
 
-            // 🎯 嚴格判定：GUI 標題必須同時包含「玩家自己的 ID」與「個人資料」
+            // 🎯 嚴格標題雙重驗證
             if (client.player != null) {
                 String myName = client.player.getNameForScoreboard();
                 if (!myName.isEmpty() && cleanTitle.contains(myName) && cleanTitle.contains("個人資料")) {
@@ -281,6 +310,7 @@ public final class DailyStatsTracker {
 
                     if (scannedAny) {
                         hasScannedToday = true;
+                        dungeonBlocked = false;
                         saveConfig();
 
                         if (pendingDailyCommand) {
@@ -348,7 +378,7 @@ public final class DailyStatsTracker {
                     long val = Long.parseLong(matcher.group(1));
                     CURRENT_STATS.put(key, val);
 
-                    // 🎯 Key 級別獨立鎖定：首次讀取到的值記錄為 BASELINE，後續更新只影響 CURRENT
+                    // 🎯 Key 級別獨立鎖定
                     BASELINE_STATS.putIfAbsent(key, val);
                     found = true;
                 }
@@ -363,6 +393,7 @@ public final class DailyStatsTracker {
         if (client.getNetworkHandler() != null) {
             pendingDailyCommand = true;
             scanTimeoutTicks = 0;
+            dungeonBlocked = false; // 手動開啟時解除地牢限制標記
             String playerName = client.player.getNameForScoreboard();
             client.getNetworkHandler().sendChatCommand("profile " + playerName);
         }
