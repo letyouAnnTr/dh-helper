@@ -67,7 +67,6 @@ public final class DailyStatsTracker {
     private static boolean pendingDailyCommand = false;
     private static boolean pendingAutoScan = false;
     private static boolean isMidnightReset = false;
-
     private static long scanDelayTimer = 0;
     private static int scanTimeoutTicks = 0;
 
@@ -105,7 +104,11 @@ public final class DailyStatsTracker {
         reg("🏆 競技", "競技數據", "無限跑酷", "競技_無限跑酷", "無限跑酷最高分:\\s*(\\d+)");
 
         reg("🎲 桌遊", "桌遊數據", "日麻勝場", "桌遊_日麻勝場", "日麻勝場:\\s*(\\d+)");
+        reg("🎲 桌遊", "桌遊數據", "日麻最高", "桌遊_日麻最高點", "日麻和牌最高點:\\s*(\\d+)");
         reg("🎲 桌遊", "桌遊數據", "台麻勝場", "桌遊_台麻勝場", "台麻勝場:\\s*(\\d+)");
+        reg("🎲 桌遊", "桌遊數據", "台麻最高", "桌遊_台麻最高台", "台麻和牌最高台:\\s*(\\d+)");
+        reg("🎲 桌遊", "桌遊數據", "UNO勝場", "桌遊_UNO勝場", "UNO\\s*勝場:\\s*(\\d+)");
+        reg("🎲 桌遊", "桌遊數據", "骰局勝場", "桌遊_骰局勝場", "骰局勝場:\\s*(\\d+)");
 
         reg("📜 其他", "其他數據", "數學答題", "其他_數學答題", "數學答題數:\\s*(\\d+)");
 
@@ -147,12 +150,10 @@ public final class DailyStatsTracker {
                 isMidnightReset = false;
                 scanDelayTimer = System.currentTimeMillis() + 3000;
             }
-
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(DailyStatsTracker::onClientTick);
     }
-
 
     private static void loadConfig() {
         if (!Files.exists(CONFIG_FILE)) return;
@@ -196,13 +197,13 @@ public final class DailyStatsTracker {
             data.maxAutoSellPriceThreshold = SellBlacklistManager.getMaxAutoSellPriceThreshold();
             data.mapTitleNotificationEnabled = TreasureMapTracker.isTitleNotificationEnabled();
 
-            // 🎯 /profile 掃描數據：需要防空保護 (避免還沒掃描時覆蓋)
-            if (!BASELINE_STATS.isEmpty()) data.baseline = new HashMap<>(BASELINE_STATS);
-            if (!CURRENT_STATS.isEmpty()) data.current = new HashMap<>(CURRENT_STATS);
-            if (!YESTERDAY_BASELINE.isEmpty()) data.yesterdayBaseline = new HashMap<>(YESTERDAY_BASELINE);
-            if (!YESTERDAY_CURRENT.isEmpty()) data.yesterdayCurrent = new HashMap<>(YESTERDAY_CURRENT);
+            // 🎯 核心修復：直接將記憶體現狀寫入 ConfigData（已移除 !isEmpty() 門檻）
+            // 如此一來跨日執行 clear() 時，空白 Map 才能成功寫回 JSON 檔，重開遊戲就不會讀回舊資料了
+            data.baseline = new HashMap<>(BASELINE_STATS);
+            data.current = new HashMap<>(CURRENT_STATS);
+            data.yesterdayBaseline = new HashMap<>(YESTERDAY_BASELINE);
+            data.yesterdayCurrent = new HashMap<>(YESTERDAY_CURRENT);
 
-            // 🎯 藏寶圖數據：聊天訊息即時紀錄，跨日歸零時必須直接寫入 JSON 檔
             data.mapStats = new HashMap<>(TreasureMapTracker.TODAY_MAP_STATS);
             data.yesterdayMapStats = new HashMap<>(YESTERDAY_MAP_STATS);
 
@@ -263,36 +264,40 @@ public final class DailyStatsTracker {
             Text titleText = screen.getTitle();
             String cleanTitle = titleText != null ? titleText.getString().replaceAll("§.", "").trim() : "";
 
-            if (cleanTitle.contains("個人資料") || (client.player != null && cleanTitle.contains(client.player.getNameForScoreboard()))) {
-                ScreenHandler handler = screen.getScreenHandler();
-                boolean scannedAny = false;
+            // 🎯 嚴格判定：GUI 標題必須同時包含「玩家自己的 ID」與「個人資料」
+            if (client.player != null) {
+                String myName = client.player.getNameForScoreboard();
+                if (!myName.isEmpty() && cleanTitle.contains(myName) && cleanTitle.contains("個人資料")) {
+                    ScreenHandler handler = screen.getScreenHandler();
+                    boolean scannedAny = false;
 
-                for (Slot slot : handler.slots) {
-                    ItemStack stack = slot.getStack();
-                    if (!stack.isEmpty()) {
-                        if (parseItemStackLore(stack)) {
-                            scannedAny = true;
+                    for (Slot slot : handler.slots) {
+                        ItemStack stack = slot.getStack();
+                        if (!stack.isEmpty()) {
+                            if (parseItemStackLore(stack)) {
+                                scannedAny = true;
+                            }
                         }
                     }
-                }
 
-                if (scannedAny) {
-                    hasScannedToday = true;
-                    saveConfig();
+                    if (scannedAny) {
+                        hasScannedToday = true;
+                        saveConfig();
 
-                    if (pendingDailyCommand) {
-                        pendingDailyCommand = false;
-                        scanTimeoutTicks = 0;
-                        if (client.player != null) client.player.closeHandledScreen();
-                        client.setScreen(new DailyStatsScreen());
-                    } else if (scanDelayTimer > 0) {
-                        scanDelayTimer = 0;
-                        if (client.player != null) {
-                            client.player.closeHandledScreen();
-                            String msg = isMidnightReset ?
-                                    "✦ [DirtHelper] 新的一天開始了！已自動記錄今日起算基準！" :
-                                    "✦ [DirtHelper] 已自動記錄今日數據起算點！";
-                            client.player.sendMessage(Text.literal(msg).formatted(Formatting.GREEN), false);
+                        if (pendingDailyCommand) {
+                            pendingDailyCommand = false;
+                            scanTimeoutTicks = 0;
+                            if (client.player != null) client.player.closeHandledScreen();
+                            client.setScreen(new DailyStatsScreen());
+                        } else if (scanDelayTimer > 0) {
+                            scanDelayTimer = 0;
+                            if (client.player != null) {
+                                client.player.closeHandledScreen();
+                                String msg = isMidnightReset ?
+                                        "✦ [DirtHelper] 新的一天開始了！已自動記錄今日起算基準！" :
+                                        "✦ [DirtHelper] 已自動記錄今日數據起算點！";
+                                client.player.sendMessage(Text.literal(msg).formatted(Formatting.GREEN), false);
+                            }
                         }
                     }
                 }
