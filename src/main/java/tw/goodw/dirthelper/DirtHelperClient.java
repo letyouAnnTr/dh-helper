@@ -182,7 +182,6 @@ public final class DirtHelperClient implements ClientModInitializer {
         if (ORE_TIMERS.size() > ORE_TIMER_LIMIT) {
             Iterator<BlockPos> iterator = ORE_TIMERS.keySet().iterator();
             iterator.next();
-            iterator.remove();
         }
     }
 
