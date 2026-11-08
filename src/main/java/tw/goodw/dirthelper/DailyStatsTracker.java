@@ -33,7 +33,6 @@ public final class DailyStatsTracker {
     public static String yesterdayDateStr = "";
     private static boolean hasScannedToday = false;
     private static boolean dungeonBlocked = false; // 標記在地牢中被伺服器限制指令
-    private static boolean pendingEvacScan = false; // 標記「收到撤離訊息，等待回到重生市」
     private static String lastWorldRegistryKey = ""; // 記錄上一次的世界維度 ID
 
     // 地牢撤離聊天訊息正則：[泥土商店] 第 X 層撤離，Y 件 +Z$
@@ -170,36 +169,30 @@ public final class DailyStatsTracker {
                 pendingAutoScan = false;
             }
 
-            // 2. 檢測地牢撤離結算訊息：[泥土商店] 第 X 層撤離，Y 件 +Z$
+            // 2. 🎯 安全累加地牢撤離數據 (不受 BASELINE 是否存在 key 的限制)
             Matcher evacMatcher = DUNGEON_EVAC_PATTERN.matcher(text);
             if (evacMatcher.find()) {
                 try {
                     long evacuatedFloor = Long.parseLong(evacMatcher.group(1));
                     long itemAmount = Long.parseLong(evacMatcher.group(2));
 
-                    // 即時累加數值至 CURRENT_STATS
-                    if (BASELINE_STATS.containsKey("地牢_遺物")) {
-                        CURRENT_STATS.put("地牢_遺物", CURRENT_STATS.getOrDefault("地牢_遺物", BASELINE_STATS.get("地牢_遺物")) + itemAmount);
-                    }
-                    if (BASELINE_STATS.containsKey("地牢_撤離")) {
-                        CURRENT_STATS.put("地牢_撤離", CURRENT_STATS.getOrDefault("地牢_撤離", BASELINE_STATS.get("地牢_撤離")) + evacuatedFloor);
-                    }
+                    long currentRelics = CURRENT_STATS.getOrDefault("地牢_遺物", BASELINE_STATS.getOrDefault("地牢_遺物", 0L));
+                    long currentEvacs = CURRENT_STATS.getOrDefault("地牢_撤離", BASELINE_STATS.getOrDefault("地牢_撤離", 0L));
 
-                    // 標記已撤離，等待回傳至「重生市」訊息觸發補掃描
-                    pendingEvacScan = true;
+                    CURRENT_STATS.put("地牢_遺物", currentRelics + itemAmount);
+                    CURRENT_STATS.put("地牢_撤離", currentEvacs + evacuatedFloor);
+
                     saveConfig();
                 } catch (Exception ignored) {}
             }
 
-            // 3. 🎯 關鍵判定：收到回到安全區/大廳訊息 "[泥土商店] 你現在位於 重生市" (或類似地點告示)
+            // 3. 🎯 「重生市」安全區訊息處理：背景純解鎖，僅在今日完全沒記錄過起點時補掃
             if (text.contains("泥土商店") && text.contains("你現在位於")) {
-                dungeonBlocked = false; // 確定已安全離開地牢
+                dungeonBlocked = false; // 解除地牢限制
 
-                // 如果「今天尚未掃過起點」或「剛才完成地牢撤離」，預約 4 秒後自動執行 /profile
-                if ((BASELINE_STATS.isEmpty() && !hasScannedToday) || pendingEvacScan) {
-                    pendingEvacScan = false;
+                if (!hasScannedToday || BASELINE_STATS.isEmpty()) {
                     pendingAutoScan = true;
-                    scanDelayTimer = System.currentTimeMillis() + 4000; // 延遲 4 秒確保伺服器區域狀態完全穩定
+                    scanDelayTimer = System.currentTimeMillis() + 4000;
                 }
             }
         });
@@ -285,7 +278,6 @@ public final class DailyStatsTracker {
             TreasureMapTracker.TODAY_MAP_STATS.clear();
             hasScannedToday = false;
             dungeonBlocked = false;
-            pendingEvacScan = false;
 
             pendingAutoScan = true;
             isMidnightReset = true;
@@ -302,7 +294,7 @@ public final class DailyStatsTracker {
     private static void onClientTick(MinecraftClient client) {
         checkDateReset();
 
-        // 世界/維度切換檢測：備用切換維度檢測，維度變動時重置地牢限制
+        // 世界/維度切換檢測：離開地牢時重置封鎖
         if (client.world != null) {
             String currentWorld = client.world.getRegistryKey().getValue().toString();
             if (!currentWorld.equals(lastWorldRegistryKey)) {
@@ -342,6 +334,7 @@ public final class DailyStatsTracker {
                     }
 
                     if (scannedAny) {
+                        boolean firstScan = !hasScannedToday;
                         hasScannedToday = true;
                         dungeonBlocked = false;
                         saveConfig();
@@ -355,10 +348,13 @@ public final class DailyStatsTracker {
                             scanDelayTimer = 0;
                             if (client.player != null) {
                                 client.player.closeHandledScreen();
-                                String msg = isMidnightReset ?
-                                        "✦ [DirtHelper] 新的一天開始了！已自動記錄今日起算基準！" :
-                                        "✦ [DirtHelper] 已自動記錄今日數據起算點！";
-                                client.player.sendMessage(Text.literal(msg).formatted(Formatting.GREEN), false);
+                                // 🎯 僅在當天第一次自動紀錄時發送訊息
+                                if (firstScan || isMidnightReset) {
+                                    String msg = isMidnightReset ?
+                                            "✦ [DirtHelper] 新的一天開始了！已自動記錄今日起算基準！" :
+                                            "✦ [DirtHelper] 已自動記錄今日數據起算點！";
+                                    client.player.sendMessage(Text.literal(msg).formatted(Formatting.GREEN), false);
+                                }
                             }
                         }
                     }
