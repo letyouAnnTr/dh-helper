@@ -197,13 +197,12 @@ public final class DailyStatsTracker {
             data.maxAutoSellPriceThreshold = SellBlacklistManager.getMaxAutoSellPriceThreshold();
             data.mapTitleNotificationEnabled = TreasureMapTracker.isTitleNotificationEnabled();
 
-            // 🎯 /profile 掃描數據：需要防空保護 (避免還沒掃描時覆蓋)
-            if (!BASELINE_STATS.isEmpty()) data.baseline = new HashMap<>(BASELINE_STATS);
-            if (!CURRENT_STATS.isEmpty()) data.current = new HashMap<>(CURRENT_STATS);
-            if (!YESTERDAY_BASELINE.isEmpty()) data.yesterdayBaseline = new HashMap<>(YESTERDAY_BASELINE);
-            if (!YESTERDAY_CURRENT.isEmpty()) data.yesterdayCurrent = new HashMap<>(YESTERDAY_CURRENT);
+            // 🎯 完全同步目前記憶體狀態（支援跨日清空寫入）
+            data.baseline = new HashMap<>(BASELINE_STATS);
+            data.current = new HashMap<>(CURRENT_STATS);
+            data.yesterdayBaseline = new HashMap<>(YESTERDAY_BASELINE);
+            data.yesterdayCurrent = new HashMap<>(YESTERDAY_CURRENT);
 
-            // 🎯 藏寶圖數據：聊天訊息即時紀錄，跨日歸零時必須直接寫入 JSON 檔
             data.mapStats = new HashMap<>(TreasureMapTracker.TODAY_MAP_STATS);
             data.yesterdayMapStats = new HashMap<>(YESTERDAY_MAP_STATS);
 
@@ -264,36 +263,40 @@ public final class DailyStatsTracker {
             Text titleText = screen.getTitle();
             String cleanTitle = titleText != null ? titleText.getString().replaceAll("§.", "").trim() : "";
 
-            if (cleanTitle.contains("個人資料") || (client.player != null && cleanTitle.contains(client.player.getNameForScoreboard()))) {
-                ScreenHandler handler = screen.getScreenHandler();
-                boolean scannedAny = false;
+            // 🎯 嚴格判定：GUI 標題必須同時包含「玩家自己的 ID」與「個人資料」
+            if (client.player != null) {
+                String myName = client.player.getNameForScoreboard();
+                if (!myName.isEmpty() && cleanTitle.contains(myName) && cleanTitle.contains("個人資料")) {
+                    ScreenHandler handler = screen.getScreenHandler();
+                    boolean scannedAny = false;
 
-                for (Slot slot : handler.slots) {
-                    ItemStack stack = slot.getStack();
-                    if (!stack.isEmpty()) {
-                        if (parseItemStackLore(stack)) {
-                            scannedAny = true;
+                    for (Slot slot : handler.slots) {
+                        ItemStack stack = slot.getStack();
+                        if (!stack.isEmpty()) {
+                            if (parseItemStackLore(stack)) {
+                                scannedAny = true;
+                            }
                         }
                     }
-                }
 
-                if (scannedAny) {
-                    hasScannedToday = true;
-                    saveConfig();
+                    if (scannedAny) {
+                        hasScannedToday = true;
+                        saveConfig();
 
-                    if (pendingDailyCommand) {
-                        pendingDailyCommand = false;
-                        scanTimeoutTicks = 0;
-                        if (client.player != null) client.player.closeHandledScreen();
-                        client.setScreen(new DailyStatsScreen());
-                    } else if (scanDelayTimer > 0) {
-                        scanDelayTimer = 0;
-                        if (client.player != null) {
-                            client.player.closeHandledScreen();
-                            String msg = isMidnightReset ?
-                                    "✦ [DirtHelper] 新的一天開始了！已自動記錄今日起算基準！" :
-                                    "✦ [DirtHelper] 已自動記錄今日數據起算點！";
-                            client.player.sendMessage(Text.literal(msg).formatted(Formatting.GREEN), false);
+                        if (pendingDailyCommand) {
+                            pendingDailyCommand = false;
+                            scanTimeoutTicks = 0;
+                            if (client.player != null) client.player.closeHandledScreen();
+                            client.setScreen(new DailyStatsScreen());
+                        } else if (scanDelayTimer > 0) {
+                            scanDelayTimer = 0;
+                            if (client.player != null) {
+                                client.player.closeHandledScreen();
+                                String msg = isMidnightReset ?
+                                        "✦ [DirtHelper] 新的一天開始了！已自動記錄今日起算基準！" :
+                                        "✦ [DirtHelper] 已自動記錄今日數據起算點！";
+                                client.player.sendMessage(Text.literal(msg).formatted(Formatting.GREEN), false);
+                            }
                         }
                     }
                 }
@@ -344,6 +347,8 @@ public final class DailyStatsTracker {
                 if (matcher.find()) {
                     long val = Long.parseLong(matcher.group(1));
                     CURRENT_STATS.put(key, val);
+
+                    // 🎯 Key 級別獨立鎖定：首次讀取到的值記錄為 BASELINE，後續更新只影響 CURRENT
                     BASELINE_STATS.putIfAbsent(key, val);
                     found = true;
                 }
