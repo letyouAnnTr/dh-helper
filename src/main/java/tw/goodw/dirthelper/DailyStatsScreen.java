@@ -107,6 +107,8 @@ public class DailyStatsScreen extends Screen {
             grouped.computeIfAbsent(meta.category(), k -> new ArrayList<>()).add(meta);
         }
 
+        CategorySeries treasureMapSeries = null;
+
         for (Map.Entry<String, List<DailyStatsTracker.StatMeta>> entry : grouped.entrySet()) {
             String category = entry.getKey();
             List<DailyStatsTracker.StatMeta> metas = entry.getValue();
@@ -130,7 +132,16 @@ public class DailyStatsScreen extends Screen {
             }
 
             Item icon = getIconForCategory(category);
-            seriesList.add(new CategorySeries(category, icon, statItems));
+            CategorySeries series = new CategorySeries(category, icon, statItems);
+            if (category.contains("藏寶圖")) {
+                treasureMapSeries = series;
+            } else {
+                seriesList.add(series);
+            }
+        }
+
+        if (treasureMapSeries != null) {
+            seriesList.add(treasureMapSeries);
         }
 
         this.maxPages = (int) Math.ceil((double) seriesList.size() / SERIES_PER_PAGE);
@@ -146,6 +157,8 @@ public class DailyStatsScreen extends Screen {
         if (category.contains("農耕")) return Items.GOLDEN_HOE;
         if (category.contains("狩獵")) return Items.BOW;
         if (category.contains("釣魚")) return Items.FISHING_ROD;
+        if (category.contains("潛水")) return Items.TRIDENT;
+        if (category.contains("伐木")) return Items.IRON_AXE;
         if (category.contains("尋寶")) return Items.COMPASS;
         if (category.contains("考古")) return Items.BRUSH;
         if (category.contains("地牢")) return Items.NETHERITE_SWORD;

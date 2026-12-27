@@ -47,6 +47,7 @@ public final class DailyStatsTracker {
     public static final Map<String, Long> YESTERDAY_CURRENT = new HashMap<>();
     public static final Map<String, Long> YESTERDAY_MAP_STATS = new HashMap<>();
 
+    // 維持原存檔路徑不變
     private static final Path CONFIG_FILE = FabricLoader.getInstance().getConfigDir().resolve("dirthelper_daily_stats.json");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -93,6 +94,14 @@ public final class DailyStatsTracker {
         reg("🎣 釣魚", "釣魚數據", "釣魚總數", "釣魚_總數", "總數量:\\s*(\\d+)");
         reg("🎣 釣魚", "釣魚數據", "巨大化魚", "釣魚_巨大化", "巨大化數量:\\s*(\\d+)");
         reg("🎣 釣魚", "釣魚數據", "釣魚寶箱", "釣魚_寶箱", "寶箱數量:\\s*(\\d+)");
+
+        // 新增：潛水數據
+        reg("🤿 潛水", "潛水數據", "帶上岸", "潛水_帶上岸", "帶上岸:\\s*(\\d+)");
+        reg("🤿 潛水", "潛水數據", "潛水寶箱", "潛水_寶箱", "寶箱數量:\\s*(\\d+)");
+
+        // 新增：伐木數據
+        reg("🪓 伐木", "伐木數據", "木材數量", "伐木_木材", "木材數量:\\s*(\\d+)");
+        reg("🪓 伐木", "伐木數據", "伐木寶箱", "伐木_寶箱", "寶箱數量:\\s*(\\d+)");
 
         reg("🗺️ 尋寶", "尋寶數據", "挖出寶藏", "尋寶_寶藏", "挖出寶藏:\\s*(\\d+)");
         reg("🗺️ 尋寶", "尋寶數據", "獲得寶物", "尋寶_寶物", "寶物數量:\\s*(\\d+)");
